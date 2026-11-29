@@ -4,6 +4,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
+import { EnrollmentsModule } from './enrollments/enrollments.module';
 import { HealthController } from './health.controller';
 import { createPinoHttpOptions } from './logging/pino.config';
 
@@ -19,6 +20,7 @@ import { createPinoHttpOptions } from './logging/pino.config';
         }),
       }),
     }),
+    EnrollmentsModule,
   ],
   controllers: [HealthController],
   providers: [
