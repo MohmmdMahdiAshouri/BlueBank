@@ -7,6 +7,7 @@ import { Logger as PinoNestLogger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
+import { setupApiDocs } from './docs/openapi';
 import { resolveRequestId } from './logging/request-id';
 
 async function bootstrap() {
@@ -62,13 +63,22 @@ async function bootstrap() {
     credentials: true,
   });
 
+  const docsEnabled = config.get('NODE_ENV') !== 'production';
+  if (docsEnabled) {
+    setupApiDocs(app);
+  }
+
   const host = config.get('HOST');
   const port = config.get('PORT');
 
   await app.listen({ port, host });
-  new Logger('Bootstrap').log(
-    `BlueBank Core-Banking service (Fastify) running on: http://${host}:${port}`,
-  );
+  const bootstrapLogger = new Logger('Bootstrap');
+  bootstrapLogger.log(`BlueBank Core-Banking service (Fastify) running on: http://${host}:${port}`);
+  if (docsEnabled) {
+    bootstrapLogger.log(
+      `Scalar API Reference available at: http://${host}:${port}/docs (OpenAPI JSON: /openapi.json)`,
+    );
+  }
 }
 
 void bootstrap();
