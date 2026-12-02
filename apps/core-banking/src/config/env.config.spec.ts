@@ -53,7 +53,12 @@ describe('env configuration', () => {
       TRUST_PROXY: false,
       BODY_LIMIT: 1024 * 1024,
       LOG_LEVEL: 'debug',
+      REDIS_HOST: 'localhost',
+      REDIS_PORT: 6379,
+      REDIS_DB: 0,
+      REDIS_KEY_PREFIX: 'bluebank:',
     });
+    assert.equal(parsed.REDIS_PASSWORD, undefined);
     assert.equal(typeof parsed.PORT, 'number');
     assert.equal(typeof parsed.TRUST_PROXY, 'boolean');
     assert.equal(typeof parsed.BODY_LIMIT, 'number');
@@ -70,6 +75,11 @@ describe('env configuration', () => {
       CORS_ORIGINS: 'https://app.bluebank.local, https://panel.bluebank.local',
       TRUST_PROXY: 'true',
       BODY_LIMIT: '2097152',
+      REDIS_HOST: ' redis.bluebank.internal ',
+      REDIS_PORT: '6380',
+      REDIS_PASSWORD: ' super-secret ',
+      REDIS_DB: '2',
+      REDIS_KEY_PREFIX: ' bb: ',
     };
 
     // Act
@@ -86,6 +96,11 @@ describe('env configuration', () => {
       TRUST_PROXY: true,
       BODY_LIMIT: 2097152,
       LOG_LEVEL: 'info',
+      REDIS_HOST: 'redis.bluebank.internal',
+      REDIS_PORT: 6380,
+      REDIS_PASSWORD: 'super-secret',
+      REDIS_DB: 2,
+      REDIS_KEY_PREFIX: 'bb:',
     });
   });
 
@@ -393,5 +408,28 @@ describe('env configuration', () => {
     assert.ok(caughtError instanceof Error);
     assert.match(caughtError.message, /- NODE_ENV:/);
     assert.match(caughtError.message, /- PORT:/);
+  });
+
+  it('normalizes empty REDIS_PASSWORD to undefined and rejects invalid REDIS_PORT or negative REDIS_DB', () => {
+    // Arrange
+    const emptyPasswordEnv = { REDIS_PASSWORD: '   ', REDIS_KEY_PREFIX: '' };
+    const invalidRedisEnv = { REDIS_HOST: '   ', REDIS_PORT: '70000', REDIS_DB: '-1' };
+    let caughtError: unknown;
+
+    // Act
+    const parsed = validateEnv(emptyPasswordEnv);
+    try {
+      validateEnv(invalidRedisEnv);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    // Assert
+    assert.equal(parsed.REDIS_PASSWORD, undefined);
+    assert.equal(parsed.REDIS_KEY_PREFIX, '');
+    assert.ok(caughtError instanceof Error);
+    assert.match(caughtError.message, /- REDIS_HOST:/);
+    assert.match(caughtError.message, /- REDIS_PORT:/);
+    assert.match(caughtError.message, /- REDIS_DB:/);
   });
 });

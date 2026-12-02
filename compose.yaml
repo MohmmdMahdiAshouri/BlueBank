@@ -1,0 +1,18 @@
+services:
+  redis:
+    image: redis:8.2-alpine
+    container_name: bluebank-redis
+    ports:
+      - '6379:6379'
+    command:
+      - redis-server
+      - --save
+      - ''
+      - --appendonly
+      - 'no'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s

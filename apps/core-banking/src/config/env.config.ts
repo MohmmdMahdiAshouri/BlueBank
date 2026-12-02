@@ -53,6 +53,18 @@ const corsOriginsSchema = z
     return origins;
   });
 
+const optionalStringEnvSchema = z
+  .string()
+  .optional()
+  .transform((value) => {
+    if (value === undefined) {
+      return undefined;
+    }
+
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  });
+
 export const logLevelSchema = z.enum([
   'fatal',
   'error',
@@ -80,6 +92,11 @@ export const envSchema = z
       .min(1)
       .default(1024 * 1024),
     LOG_LEVEL: logLevelSchema.optional(),
+    REDIS_HOST: z.string().trim().min(1).default('localhost'),
+    REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6379),
+    REDIS_PASSWORD: optionalStringEnvSchema,
+    REDIS_DB: z.coerce.number().int().min(0).default(0),
+    REDIS_KEY_PREFIX: z.string().trim().default('bluebank:'),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && data.CORS_ORIGINS.length === 0) {

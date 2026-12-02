@@ -223,3 +223,53 @@
 
 - **افزوده شدن وابستگی‌های `nestjs-pino`، `pino`، `pino-http` و `pino-pretty`** به `apps/core-banking`.
 - **تکیه بر میدل‌ویر `pino-http` در NestJS برای لاگ خودکار درخواست‌ها**: در صورت نیاز آینده به ثبت خودکار روت‌های خارج از محدوده پوشش پیش‌فرض میدل‌ویر NestJS یا استفاده از `request.log` مستقیم Fastify در هوک‌های سطح پایین، باید الگوی `useExisting` یا هوک‌های سطح Fastify ارزیابی شود.
+
+---
+
+## ADR 0006: مستندسازی OpenAPI 3.0 و تست تعاملی API با `@nestjs/swagger`، تبدیل بومی Zod v4 و Scalar
+
+- **وضعیت**: پذیرفته‌شده (Accepted)
+- **تاریخ**: ۲۰۲۶-۱۱-۲۹
+- **ذینفعان**: تیم بک‌اند، تیم‌های فرانت‌اند (`client` و `panel`)، مهندسی امنیت و QA
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+با آغاز پیاده‌سازی ماژول‌های کسب‌وکار در سرویس `core-banking` (از جمله `EnrollmentsModule`)، نبود یک ابزار متمرکز برای مستندسازی و تست تعاملی اندپوینت‌ها مشکلات زیر را ایجاد می‌کرد:
+
+1. **دشواری تست و بررسی سریع قراردادهای API**: بدون رابط تعاملی مبتنی بر OpenAPI، توسعه‌دهندگان و QA برای تست روت‌ها مجبور به ساخت دستی درخواست‌های `curl` یا کالکشن‌های جداگانه بودند.
+2. **ناسازگاری کتابخانه‌های ثانویه با معماری Zod و Fastify**: در حالی که طبق ADR 0004 اعتبارسنجی پروژه مستقیماً بر پایه `zod` و `ZodValidationPipe` انجام می‌شود، افزودن ابزارهایی مانند `class-validator` یا `nestjs-zod` برای تولید OpenAPI سربار و ناهمگونی غیرضروری ایجاد می‌کرد؛ همچنین Swagger UI سنتی در Fastify نیازمند پکیج‌های اضافه‌ای مانند `@fastify/static` است.
+3. **ریسک امنیتی افشای مستندات در محیط تولید (Production)**: در یک سرویس Core Banking، دسترسی عمومی به صفحه تست تعاملی و فهرست کامل اندپوینت‌ها در محیط Production مطلوب نیست و باید به محیط‌های غیرتولیدی محدود شود.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+تصمیم گرفته شد مستندسازی قراردادهای HTTP و تست تعاملی روت‌ها در `apps/core-banking` بر پایه **`@nestjs/swagger`**، تبدیل بومی **Zod v4** و **`@scalar/nestjs-api-reference`** به شکل زیر پیاده‌سازی شود:
+
+1. **تولید متمرکز سند OpenAPI 3.0 و عرضه JSON خام (`src/docs/openapi.ts`)**:
+   - تابع `createOpenApiDocument` با استفاده از `DocumentBuilder` و `SwaggerModule.createDocument` سند OpenAPI 3.0 را **پس از** اعمال `globalPrefix` (`api`) و URI versioning (`v1`) تولید می‌کند تا تمام مسیرها با آدرس و نسخه واقعی (مانند `/api/v1/enrollments/otp` و `/health`) ثبت شوند.
+   - مسیر `GET /openapi.json` مستقیماً روی نمونه Fastify ثبت می‌شود تا مشخصات استاندارد OpenAPI برای ابزارهای کلاینت و اتوماسیون در دسترس باشد.
+2. **تبدیل بومی اسکیماهای Zod v4 بدون لایه واسط (`zodToOpenApiSchema`)**:
+   - هلپر `zodToOpenApiSchema` با استفاده از قابلیت داخلی `z.toJSONSchema(schema, { io: 'input', target: 'openapi-3.0' })` در Zod v4 و حذف فیلد `$schema`، شکل ورودی (Input Shape) اسکیماهای Zod را مستقیماً به `SchemaObject` سازگار با OpenAPI 3.0 تبدیل می‌کند.
+   - توضیحات و مقادیر نمونه با `.meta({ description, example })` روی اسکیمای Zod تعریف و همراه با دکوراتورهای `@ApiTags`، `@ApiOperation`، `@ApiBody` و `@Api*Response` در کنترلرها مستند می‌شوند، بدون آنکه تغییری در رفتار زمان اجرای `ZodValidationPipe` ایجاد شود.
+3. **راه‌اندازی Scalar با سازگاری Fastify و کنترل محیطی (`setupApiDocs`)**:
+   - رابط تعاملی Scalar در مسیر `GET /docs` با `apiReference({ pageTitle, content: document, withFastify: true })` ثبت می‌شود تا با میدل‌ویر Fastify 5 (`@fastify/middie`) سازگار باشد.
+   - اجرای `setupApiDocs` در `main.ts` مشروط به `NODE_ENV !== 'production'` است تا مستندات در محیط توسعه فعال بوده و در محیط تولید به‌طور پیش‌فرض غیرفعال باشند.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **تجربه توسعه و تست سریع (DX)**: امکان تست مستقیم اندپوینت‌ها با نمونه داده آماده در مسیر `/docs` و دریافت سند استاندارد در `/openapi.json`.
+- **تک‌منبعی بودن اعتبارسنجی و اسکیما (Single Source of Truth)**: اسکیماهای `zod` هم اعتبارسنجی زمان اجرا و هم مستندات OpenAPI را بدون افزودن `class-validator` یا `nestjs-zod` تامین می‌کنند.
+- **کنترل امنیتی در تولید**: عدم ثبت مسیرهای `/docs` و `/openapi.json` زمانی که `NODE_ENV` برابر `production` است.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **افزوده شدن وابستگی‌های `@nestjs/swagger` و `@scalar/nestjs-api-reference`** به `apps/core-banking` همراه با مسدودسازی اسکریپت نصب تله‌متری `@scarf/scarf` در `pnpm-workspace.yaml` (`allowBuilds`).
+- **نیاز به دکوراتورهای صریح OpenAPI در کنترلرها**: به دلیل استفاده از `new ZodValidationPipe(schema)`، اندپوینت‌های جدید باید برای نمایش بدنه و پاسخ‌ها در Scalar از `@ApiBody({ schema: zodToOpenApiSchema(...) })` و `@Api*Response` استفاده کنند.
+- **بارگذاری اسکریپت کلاینت Scalar از CDN**: صفحه HTML خروجی `@scalar/nestjs-api-reference` اسکریپت خود را در مرورگر از CDN دریافت می‌کند؛ در محیط‌های بدون دسترسی اینترنت (Air-gapped) یا با سیاست CSP محدودکننده، باید میزبانی محلی یا تنظیم متناسب در نظر گرفته شود.

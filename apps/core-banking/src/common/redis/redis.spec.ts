@@ -1,0 +1,362 @@
+import { afterEach, describe, it, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { Injectable, Logger, Module } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type Redis from 'ioredis';
+import type { RedisStatus } from 'ioredis';
+import { AppConfigModule } from '../../config/app-config.module';
+import { AppConfigService } from '../../config/app-config.service';
+import type { Env } from '../../config/env.config';
+import { InjectRedis, REDIS_CLIENT } from './redis.constants';
+import { createRedisRetryStrategy, RedisModule } from './redis.module';
+import { RedisService } from './redis.service';
+
+interface MockRedisClient extends EventEmitter {
+  status: RedisStatus;
+  get: ReturnType<typeof mock.fn<(key: string) => Promise<string | null>>>;
+  set: ReturnType<typeof mock.fn<(...args: unknown[]) => Promise<'OK' | null>>>;
+  del: ReturnType<typeof mock.fn<(...keys: string[]) => Promise<number>>>;
+  exists: ReturnType<typeof mock.fn<(key: string) => Promise<number>>>;
+  quit: ReturnType<typeof mock.fn<() => Promise<'OK'>>>;
+  disconnect: ReturnType<typeof mock.fn<() => void>>;
+}
+
+function createMockRedisClient(status: RedisStatus = 'ready'): {
+  mockClient: MockRedisClient;
+  asRedis: Redis;
+} {
+  const emitter = new EventEmitter();
+  const mockClient = Object.assign(emitter, {
+    status,
+    get: mock.fn(async () => null),
+    set: mock.fn(async () => 'OK' as const),
+    del: mock.fn(async () => 0),
+    exists: mock.fn(async () => 0),
+    quit: mock.fn(async () => {
+      mockClient.status = 'end';
+      queueMicrotask(() => {
+        mockClient.emit('end');
+      });
+      return 'OK' as const;
+    }),
+    disconnect: mock.fn(() => {
+      mockClient.status = 'end';
+    }),
+  }) as MockRedisClient;
+
+  return {
+    mockClient,
+    asRedis: mockClient as unknown as Redis,
+  };
+}
+
+function createMockAppConfigService(overrides: Partial<Env> = {}): {
+  get: <K extends keyof Env>(key: K) => Env[K];
+} {
+  const values: Env = {
+    NODE_ENV: 'development',
+    HOST: '127.0.0.1',
+    PORT: 4000,
+    CLIENT_URL: 'http://localhost:3000',
+    PANEL_URL: 'http://localhost:3001',
+    CORS_ORIGINS: [],
+    TRUST_PROXY: false,
+    BODY_LIMIT: 1024 * 1024,
+    LOG_LEVEL: 'silent',
+    REDIS_HOST: '127.0.0.1',
+    REDIS_PORT: 6380,
+    REDIS_PASSWORD: undefined,
+    REDIS_DB: 0,
+    REDIS_KEY_PREFIX: 'bluebank:',
+    ...overrides,
+  };
+
+  return {
+    get: <K extends keyof Env>(key: K): Env[K] => values[key],
+  };
+}
+
+@Injectable()
+class GlobalConsumerService {
+  constructor(
+    @InjectRedis() readonly rawClient: Redis,
+    readonly redisService: RedisService,
+  ) {}
+}
+
+@Module({
+  providers: [GlobalConsumerService],
+})
+class ConsumerModule {}
+
+describe('RedisModule and RedisService', () => {
+  afterEach(() => {
+    mock.restoreAll();
+  });
+
+  describe('REDIS_CLIENT and @InjectRedis()', () => {
+    it('exports a unique Symbol token and injects it globally across modules', async () => {
+      // Arrange
+      const { asRedis } = createMockRedisClient('end');
+      const moduleRef = await Test.createTestingModule({
+        imports: [AppConfigModule, RedisModule, ConsumerModule],
+      })
+        .overrideProvider(REDIS_CLIENT)
+        .useValue(asRedis)
+        .compile();
+
+      // Act
+      const consumer = moduleRef.get(GlobalConsumerService);
+
+      // Assert
+      assert.equal(typeof REDIS_CLIENT, 'symbol');
+      assert.equal(REDIS_CLIENT.description, 'REDIS_CLIENT');
+      assert.equal(consumer.rawClient, asRedis);
+      assert.equal(consumer.redisService.getClient(), asRedis);
+
+      await moduleRef.close();
+    });
+  });
+
+  describe('createRedisRetryStrategy and AppConfigService wiring', () => {
+    it('computes exponential backoff capped at 2000ms', () => {
+      // Arrange
+      const retryStrategy = createRedisRetryStrategy();
+      const attempts = [1, 2, 3, 4, 5, 6, 7, 25, 5000];
+
+      // Act
+      const delays = attempts.map((attempt) => retryStrategy(attempt));
+
+      // Assert
+      assert.deepEqual(delays, [50, 100, 200, 400, 800, 1600, 2000, 2000, 2000]);
+    });
+
+    it('configures ioredis client from AppConfigService with resiliency options', async () => {
+      // Arrange
+      mock.method(Logger.prototype, 'log', () => undefined);
+      mock.method(Logger.prototype, 'warn', () => undefined);
+      mock.method(Logger.prototype, 'error', () => undefined);
+      const mockAppConfig = createMockAppConfigService({
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6380,
+        REDIS_PASSWORD: 'secret-password',
+        REDIS_DB: 3,
+        REDIS_KEY_PREFIX: 'bb:',
+      });
+      const moduleRef = await Test.createTestingModule({
+        imports: [AppConfigModule, RedisModule],
+      })
+        .overrideProvider(AppConfigService)
+        .useValue(mockAppConfig)
+        .compile();
+
+      // Act
+      const client = moduleRef.get<Redis>(REDIS_CLIENT);
+      await moduleRef.close();
+
+      // Assert
+      assert.equal(client.options.host, '127.0.0.1');
+      assert.equal(client.options.port, 6380);
+      assert.equal(client.options.password, 'secret-password');
+      assert.equal(client.options.db, 3);
+      assert.equal(client.options.keyPrefix, 'bb:');
+      assert.equal(client.options.maxRetriesPerRequest, 3);
+      assert.equal(client.options.enableReadyCheck, true);
+      assert.equal(typeof client.options.retryStrategy, 'function');
+    });
+
+    it('logs connect, ready, error, close, and reconnecting lifecycle events via NestJS Logger', async () => {
+      // Arrange
+      const logSpy = mock.method(Logger.prototype, 'log', () => undefined);
+      const warnSpy = mock.method(Logger.prototype, 'warn', () => undefined);
+      const errorSpy = mock.method(Logger.prototype, 'error', () => undefined);
+      const mockAppConfig = createMockAppConfigService({
+        REDIS_HOST: '127.0.0.1',
+        REDIS_PORT: 6380,
+      });
+      const moduleRef = await Test.createTestingModule({
+        imports: [AppConfigModule, RedisModule],
+      })
+        .overrideProvider(AppConfigService)
+        .useValue(mockAppConfig)
+        .compile();
+      const client = moduleRef.get<Redis>(REDIS_CLIENT);
+      await moduleRef.close();
+      logSpy.mock.resetCalls();
+      warnSpy.mock.resetCalls();
+      errorSpy.mock.resetCalls();
+      const connectionError = new Error('ECONNREFUSED');
+
+      // Act
+      client.emit('connect');
+      client.emit('ready');
+      client.emit('error', connectionError);
+      client.emit('close');
+      client.emit('reconnecting', 200);
+
+      // Assert
+      assert.equal(logSpy.mock.callCount(), 2);
+      assert.match(String(logSpy.mock.calls[0].arguments[0]), /Connecting/);
+      assert.match(String(logSpy.mock.calls[1].arguments[0]), /ready/);
+      assert.equal(errorSpy.mock.callCount(), 1);
+      assert.match(String(errorSpy.mock.calls[0].arguments[0]), /ECONNREFUSED/);
+      assert.equal(warnSpy.mock.callCount(), 2);
+      assert.match(String(warnSpy.mock.calls[0].arguments[0]), /closed/);
+      assert.match(String(warnSpy.mock.calls[1].arguments[0]), /200ms/);
+    });
+  });
+
+  describe('RedisModule.onApplicationShutdown', () => {
+    it('calls client.quit() when connection is open', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient('ready');
+      const moduleInstance = new RedisModule(asRedis);
+
+      // Act
+      await moduleInstance.onApplicationShutdown('SIGTERM');
+
+      // Assert
+      assert.equal(mockClient.quit.mock.callCount(), 1);
+      assert.equal(mockClient.disconnect.mock.callCount(), 0);
+    });
+
+    it('falls back to client.disconnect() immediately when connection is closed, ended, or wait', async () => {
+      // Arrange
+      const { mockClient: endedClient, asRedis: endedRedis } = createMockRedisClient('end');
+      const { mockClient: closedClient, asRedis: closedRedis } = createMockRedisClient('close');
+      const { mockClient: waitClient, asRedis: waitRedis } = createMockRedisClient('wait');
+      const endedModule = new RedisModule(endedRedis);
+      const closedModule = new RedisModule(closedRedis);
+      const waitModule = new RedisModule(waitRedis);
+
+      // Act
+      await endedModule.onApplicationShutdown();
+      await closedModule.onApplicationShutdown();
+      await waitModule.onApplicationShutdown();
+
+      // Assert
+      assert.equal(endedClient.quit.mock.callCount(), 0);
+      assert.equal(endedClient.disconnect.mock.callCount(), 1);
+      assert.equal(closedClient.quit.mock.callCount(), 0);
+      assert.equal(closedClient.disconnect.mock.callCount(), 1);
+      assert.equal(waitClient.quit.mock.callCount(), 0);
+      assert.equal(waitClient.disconnect.mock.callCount(), 1);
+    });
+
+    it('falls back to client.disconnect() if client.quit() rejects', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient('ready');
+      mockClient.quit.mock.mockImplementation(async () => {
+        throw new Error('Socket already destroyed');
+      });
+      const moduleInstance = new RedisModule(asRedis);
+      mock.method(Logger.prototype, 'warn', () => undefined);
+
+      // Act
+      await moduleInstance.onApplicationShutdown('SIGINT');
+
+      // Assert
+      assert.equal(mockClient.quit.mock.callCount(), 1);
+      assert.equal(mockClient.disconnect.mock.callCount(), 1);
+    });
+  });
+
+  describe('RedisService', () => {
+    it('serializes values with optional TTL on set and deserializes typed values on get', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      const payload = { accountId: 'acc_123', balance: 500000 };
+      mockClient.get.mock.mockImplementation(async (key: string) =>
+        key === 'account:123' ? JSON.stringify(payload) : null,
+      );
+
+      // Act
+      await service.set('account:123', payload, 60);
+      await service.set('account:permanent', payload);
+      const found = await service.get<typeof payload>('account:123');
+      const missing = await service.get<typeof payload>('account:missing');
+
+      // Assert
+      assert.deepEqual(mockClient.set.mock.calls[0].arguments, [
+        'account:123',
+        JSON.stringify(payload),
+        'EX',
+        60,
+      ]);
+      assert.deepEqual(mockClient.set.mock.calls[1].arguments, [
+        'account:permanent',
+        JSON.stringify(payload),
+      ]);
+      assert.deepEqual(found, payload);
+      assert.equal(missing, null);
+    });
+
+    it('throws explicit errors on undefined values, invalid JSON, and invalid TTLs', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      mockClient.get.mock.mockImplementation(async () => '{corrupt-json');
+      const captureError = async (action: () => Promise<unknown>): Promise<unknown> => {
+        try {
+          await action();
+          return undefined;
+        } catch (error) {
+          return error;
+        }
+      };
+
+      // Act
+      const undefinedError = await captureError(() => service.set('bad:undef', undefined));
+      const zeroTtlError = await captureError(() => service.set('bad:ttl:zero', { ok: true }, 0));
+      const floatTtlError = await captureError(() =>
+        service.set('bad:ttl:float', { ok: true }, 1.5),
+      );
+      const negativeLockTtlError = await captureError(() => service.setNx('bad:lock', '1', -10));
+      const corruptJsonError = await captureError(() => service.get('bad:json'));
+
+      // Assert
+      assert.ok(undefinedError instanceof TypeError);
+      assert.ok(zeroTtlError instanceof RangeError);
+      assert.ok(floatTtlError instanceof RangeError);
+      assert.ok(negativeLockTtlError instanceof RangeError);
+      assert.ok(corruptJsonError instanceof SyntaxError);
+    });
+
+    it('supports del, exists, and atomic setNx locks/idempotency', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      mockClient.del.mock.mockImplementation(async (...keys: string[]) => keys.length);
+      mockClient.exists.mock.mockImplementation(async (key: string) => (key === 'present' ? 1 : 0));
+      mockClient.set.mock.mockImplementation(async (key: unknown) =>
+        key === 'lock:acquired' ? 'OK' : null,
+      );
+
+      // Act
+      const zeroDeleted = await service.del();
+      const deletedCount = await service.del('k1', 'k2');
+      const isPresent = await service.exists('present');
+      const isAbsent = await service.exists('absent');
+      const acquired = await service.setNx('lock:acquired', 'worker-1', 30);
+      const contended = await service.setNx('lock:held', 42, 30);
+
+      // Assert
+      assert.equal(zeroDeleted, 0);
+      assert.equal(deletedCount, 2);
+      assert.equal(isPresent, true);
+      assert.equal(isAbsent, false);
+      assert.equal(acquired, true);
+      assert.equal(contended, false);
+      assert.deepEqual(mockClient.set.mock.calls[0].arguments, [
+        'lock:acquired',
+        'worker-1',
+        'EX',
+        30,
+        'NX',
+      ]);
+      assert.deepEqual(mockClient.set.mock.calls[1].arguments, ['lock:held', 42, 'EX', 30, 'NX']);
+    });
+  });
+});
