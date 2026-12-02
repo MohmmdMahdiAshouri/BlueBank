@@ -84,6 +84,11 @@ function createMockConfigService(overrides: Partial<Env> = {}): {
     TRUST_PROXY: false,
     BODY_LIMIT: 1024 * 1024,
     LOG_LEVEL: 'silent',
+    REDIS_HOST: 'localhost',
+    REDIS_PORT: 6379,
+    REDIS_PASSWORD: undefined,
+    REDIS_DB: 0,
+    REDIS_KEY_PREFIX: 'bluebank:',
     ...overrides,
   };
 

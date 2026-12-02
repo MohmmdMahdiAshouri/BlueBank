@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
+import { RedisModule } from './common/redis/redis.module';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
 import { EnrollmentsModule } from './enrollments/enrollments.module';
@@ -20,6 +21,7 @@ import { createPinoHttpOptions } from './logging/pino.config';
         }),
       }),
     }),
+    RedisModule,
     EnrollmentsModule,
   ],
   controllers: [HealthController],
