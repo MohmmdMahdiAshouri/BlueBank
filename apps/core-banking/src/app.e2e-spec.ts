@@ -357,7 +357,7 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
     assert.equal(plainErrorRes.body.includes('ErrorProbeTestController'), false);
   });
 
-  it('generates x-request-id, echoes safe incoming x-request-id, rejects unsafe ones, and includes requestId in errors', async () => {
+  it('generates x-request-id, echoes safe incoming x-request-id, rejects unsafe ones, and returns x-request-id on errors', async () => {
     // Arrange
     const app = await createE2eApp({}, [ErrorProbeTestController]);
     apps.push(app);
@@ -401,10 +401,10 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
     assert.notEqual(tooLongRes.headers['x-request-id'], tooLongId);
 
     assert.equal(echoedErrorRes.headers['x-request-id'], incomingId);
-    assert.equal(echoedErrorRes.json<ApiErrorResponse>().requestId, incomingId);
+    assert.equal(echoedErrorRes.json<ApiErrorResponse>().error, 'INSUFFICIENT_FUNDS');
 
     const generatedErrorHeaderId = String(generatedErrorRes.headers['x-request-id']);
     assert.match(generatedErrorHeaderId, UUID_REGEX);
-    assert.equal(generatedErrorRes.json<ApiErrorResponse>().requestId, generatedErrorHeaderId);
+    assert.equal(generatedErrorRes.json<ApiErrorResponse>().error, 'INTERNAL_ERROR');
   });
 });

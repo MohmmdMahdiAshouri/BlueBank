@@ -37,4 +37,19 @@ export const requestEnrollmentOtpSchema = z.object({
   phoneNumber: iranianMobileSchema,
 });
 
+export const enrollmentOtpResponseSchema = z.object({
+  phoneNumber: z.string().meta({
+    description: 'Normalized Iranian mobile phone number',
+    example: '09123456789',
+  }),
+  otp: z
+    .string()
+    .regex(/^\d{6}$/)
+    .meta({
+      description: 'Generated 6-digit OTP code',
+      example: '482910',
+    }),
+});
+
 export type RequestEnrollmentOtpDto = z.infer<typeof requestEnrollmentOtpSchema>;
+export type EnrollmentOtpResponse = z.infer<typeof enrollmentOtpResponseSchema>;
