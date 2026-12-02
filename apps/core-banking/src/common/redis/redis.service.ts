@@ -2,30 +2,22 @@ import { Injectable } from '@nestjs/common';
 import Redis from 'ioredis';
 import { InjectRedis } from './redis.constants';
 
+const SCAN_BATCH_SIZE = 100;
+
 function assertPositiveIntegerTtl(ttlSeconds: number): void {
   if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
     throw new RangeError(`Redis TTL must be a positive integer (received: ${ttlSeconds})`);
   }
 }
 
-/**
- * Strongly-typed Redis service built directly on top of ioredis.
- */
 @Injectable()
 export class RedisService {
   constructor(@InjectRedis() private readonly client: Redis) {}
 
-  /**
-   * Returns the raw ioredis client for advanced operations (pipelines, Lua scripts,
-   * streams, hashes, or connection duplication for Pub/Sub).
-   */
   getClient(): Redis {
     return this.client;
   }
 
-  /**
-   * Reads a JSON-serialized key and parses it into type T, or returns null if missing.
-   */
   async get<T>(key: string): Promise<T | null> {
     const raw = await this.client.get(key);
     if (raw === null) {
@@ -35,9 +27,6 @@ export class RedisService {
     return JSON.parse(raw) as T;
   }
 
-  /**
-   * Serializes a JSON-compatible value and stores it in Redis with an optional TTL in seconds.
-   */
   async set(key: string, value: unknown, ttlSeconds?: number): Promise<void> {
     if (value === undefined) {
       throw new TypeError(`Cannot serialize undefined value for Redis key "${key}"`);
@@ -57,29 +46,62 @@ export class RedisService {
     await this.client.set(key, serialized);
   }
 
-  /**
-   * Deletes one or more keys and returns the number of keys removed.
-   */
   async del(...keys: string[]): Promise<number> {
-    if (keys.length === 0) {
+    if (!keys.length) {
       return 0;
     }
 
-    return this.client.del(...keys);
+    return this.client.unlink(...keys);
   }
 
-  /**
-   * Checks whether the specified key exists in Redis.
-   */
+  async delByPattern(pattern: string): Promise<number> {
+    if (!pattern) {
+      return 0;
+    }
+
+    const keyPrefix = this.client.options?.keyPrefix ?? '';
+    const match = keyPrefix ? `${keyPrefix}${pattern}` : pattern;
+    const stream = this.client.scanStream({ match, count: SCAN_BATCH_SIZE });
+    let deletedCount = 0;
+
+    try {
+      for await (const keys of stream as AsyncIterable<string[]>) {
+        if (!keys.length) {
+          continue;
+        }
+
+        const keysToUnlink = keyPrefix
+          ? keys.map((key) => (key.startsWith(keyPrefix) ? key.slice(keyPrefix.length) : key))
+          : keys;
+
+        const pipeline = this.client.pipeline();
+        pipeline.unlink(keysToUnlink);
+        const results = await pipeline.exec();
+
+        for (const [error, unlinked] of results ?? []) {
+          if (error) {
+            throw error;
+          }
+
+          if (typeof unlinked === 'number') {
+            deletedCount += unlinked;
+          }
+        }
+      }
+    } finally {
+      if (typeof stream.close === 'function') {
+        stream.close();
+      }
+    }
+
+    return deletedCount;
+  }
+
   async exists(key: string): Promise<boolean> {
     const count = await this.client.exists(key);
     return count > 0;
   }
 
-  /**
-   * Atomically sets a string or number key only if it does not already exist (`SET key value EX ttl NX`).
-   * Useful for idempotency guards and lightweight distributed locks.
-   */
   async setNx(key: string, value: string | number, ttlSeconds: number): Promise<boolean> {
     assertPositiveIntegerTtl(ttlSeconds);
     const result = await this.client.set(key, value, 'EX', ttlSeconds, 'NX');
