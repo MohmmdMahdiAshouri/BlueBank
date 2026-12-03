@@ -331,6 +331,59 @@ describe('RedisModule and RedisService', () => {
       assert.equal(missing, null);
     });
 
+    it('stores and retrieves raw string values with optional TTL via setString and getString', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      mockClient.get.mock.mockImplementation(async (key: string) =>
+        key === 'enrollments:challenge:09123456789' ? '482910' : null,
+      );
+
+      // Act
+      await service.setString('enrollments:challenge:09123456789', '482910', 120);
+      await service.setString('enrollments:challenge:permanent', '654321');
+      const found = await service.getString('enrollments:challenge:09123456789');
+      const missing = await service.getString('enrollments:challenge:missing');
+
+      // Assert
+      assert.deepEqual(mockClient.set.mock.calls[0].arguments, [
+        'enrollments:challenge:09123456789',
+        '482910',
+        'EX',
+        120,
+      ]);
+      assert.deepEqual(mockClient.set.mock.calls[1].arguments, [
+        'enrollments:challenge:permanent',
+        '654321',
+      ]);
+      assert.equal(found, '482910');
+      assert.equal(missing, null);
+    });
+
+    it('throws explicit errors on non-string values in setString and invalid TTLs', async () => {
+      // Arrange
+      const { asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      const captureError = async (action: () => Promise<unknown>): Promise<unknown> => {
+        try {
+          await action();
+          return undefined;
+        } catch (error) {
+          return error;
+        }
+      };
+
+      // Act
+      const nonStringError = await captureError(() =>
+        service.setString('bad:str', 123456 as unknown as string, 120),
+      );
+      const invalidTtlError = await captureError(() => service.setString('bad:ttl', '482910', 0));
+
+      // Assert
+      assert.ok(nonStringError instanceof TypeError);
+      assert.ok(invalidTtlError instanceof RangeError);
+    });
+
     it('throws explicit errors on undefined values, invalid JSON, and invalid TTLs', async () => {
       // Arrange
       const { mockClient, asRedis } = createMockRedisClient();

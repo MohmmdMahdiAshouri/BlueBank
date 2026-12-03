@@ -18,6 +18,24 @@ export class RedisService {
     return this.client;
   }
 
+  async getString(key: string): Promise<string | null> {
+    return this.client.get(key);
+  }
+
+  async setString(key: string, value: string, ttlSeconds?: number): Promise<void> {
+    if (typeof value !== 'string') {
+      throw new TypeError(`Value for Redis string key "${key}" must be a string`);
+    }
+
+    if (ttlSeconds !== undefined) {
+      assertPositiveIntegerTtl(ttlSeconds);
+      await this.client.set(key, value, 'EX', ttlSeconds);
+      return;
+    }
+
+    await this.client.set(key, value);
+  }
+
   async get<T>(key: string): Promise<T | null> {
     const raw = await this.client.get(key);
     if (raw === null) {
