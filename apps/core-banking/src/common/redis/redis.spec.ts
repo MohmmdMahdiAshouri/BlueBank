@@ -1,10 +1,11 @@
 import { afterEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { Readable } from 'node:stream';
 import { Injectable, Logger, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type Redis from 'ioredis';
-import type { RedisStatus } from 'ioredis';
+import type { RedisStatus, ScanStreamOptions } from 'ioredis';
 import { AppConfigModule } from '../../config/app-config.module';
 import { AppConfigService } from '../../config/app-config.service';
 import type { Env } from '../../config/env.config';
@@ -12,27 +13,64 @@ import { InjectRedis, REDIS_CLIENT } from './redis.constants';
 import { createRedisRetryStrategy, RedisModule } from './redis.module';
 import { RedisService } from './redis.service';
 
+type PipelineExecResult = [error: Error | null, result: unknown][] | null;
+
+interface MockRedisPipeline {
+  unlink: ReturnType<typeof mock.fn<(keys: string[]) => MockRedisPipeline>>;
+  exec: ReturnType<typeof mock.fn<() => Promise<PipelineExecResult>>>;
+}
+
 interface MockRedisClient extends EventEmitter {
   status: RedisStatus;
+  options: { keyPrefix?: string };
   get: ReturnType<typeof mock.fn<(key: string) => Promise<string | null>>>;
   set: ReturnType<typeof mock.fn<(...args: unknown[]) => Promise<'OK' | null>>>;
   del: ReturnType<typeof mock.fn<(...keys: string[]) => Promise<number>>>;
+  unlink: ReturnType<typeof mock.fn<(...keys: string[]) => Promise<number>>>;
   exists: ReturnType<typeof mock.fn<(key: string) => Promise<number>>>;
+  scanStream: ReturnType<typeof mock.fn<(options?: ScanStreamOptions) => Readable>>;
+  pipeline: ReturnType<typeof mock.fn<() => MockRedisPipeline>>;
   quit: ReturnType<typeof mock.fn<() => Promise<'OK'>>>;
   disconnect: ReturnType<typeof mock.fn<() => void>>;
 }
 
-function createMockRedisClient(status: RedisStatus = 'ready'): {
+function createMockRedisPipeline(
+  execImpl?: (queuedKeys: string[][]) => Promise<PipelineExecResult>,
+): MockRedisPipeline {
+  const queuedKeys: string[][] = [];
+  const pipeline: MockRedisPipeline = {
+    unlink: mock.fn((keys: string[]) => {
+      queuedKeys.push(keys);
+      return pipeline;
+    }),
+    exec: mock.fn(async () => {
+      if (execImpl) {
+        return execImpl(queuedKeys);
+      }
+      return queuedKeys.map((keys) => [null, keys.length] as [null, number]);
+    }),
+  };
+  return pipeline;
+}
+
+function createMockRedisClient(
+  status: RedisStatus = 'ready',
+  keyPrefix = '',
+): {
   mockClient: MockRedisClient;
   asRedis: Redis;
 } {
   const emitter = new EventEmitter();
   const mockClient = Object.assign(emitter, {
     status,
+    options: { keyPrefix },
     get: mock.fn(async () => null),
     set: mock.fn(async () => 'OK' as const),
     del: mock.fn(async () => 0),
+    unlink: mock.fn(async () => 0),
     exists: mock.fn(async () => 0),
+    scanStream: mock.fn(() => Readable.from([])),
+    pipeline: mock.fn(() => createMockRedisPipeline()),
     quit: mock.fn(async () => {
       mockClient.status = 'end';
       queueMicrotask(() => {
@@ -293,6 +331,59 @@ describe('RedisModule and RedisService', () => {
       assert.equal(missing, null);
     });
 
+    it('stores and retrieves raw string values with optional TTL via setString and getString', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      mockClient.get.mock.mockImplementation(async (key: string) =>
+        key === 'enrollments:challenge:09123456789' ? '482910' : null,
+      );
+
+      // Act
+      await service.setString('enrollments:challenge:09123456789', '482910', 120);
+      await service.setString('enrollments:challenge:permanent', '654321');
+      const found = await service.getString('enrollments:challenge:09123456789');
+      const missing = await service.getString('enrollments:challenge:missing');
+
+      // Assert
+      assert.deepEqual(mockClient.set.mock.calls[0].arguments, [
+        'enrollments:challenge:09123456789',
+        '482910',
+        'EX',
+        120,
+      ]);
+      assert.deepEqual(mockClient.set.mock.calls[1].arguments, [
+        'enrollments:challenge:permanent',
+        '654321',
+      ]);
+      assert.equal(found, '482910');
+      assert.equal(missing, null);
+    });
+
+    it('throws explicit errors on non-string values in setString and invalid TTLs', async () => {
+      // Arrange
+      const { asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      const captureError = async (action: () => Promise<unknown>): Promise<unknown> => {
+        try {
+          await action();
+          return undefined;
+        } catch (error) {
+          return error;
+        }
+      };
+
+      // Act
+      const nonStringError = await captureError(() =>
+        service.setString('bad:str', 123456 as unknown as string, 120),
+      );
+      const invalidTtlError = await captureError(() => service.setString('bad:ttl', '482910', 0));
+
+      // Assert
+      assert.ok(nonStringError instanceof TypeError);
+      assert.ok(invalidTtlError instanceof RangeError);
+    });
+
     it('throws explicit errors on undefined values, invalid JSON, and invalid TTLs', async () => {
       // Arrange
       const { mockClient, asRedis } = createMockRedisClient();
@@ -324,11 +415,11 @@ describe('RedisModule and RedisService', () => {
       assert.ok(corruptJsonError instanceof SyntaxError);
     });
 
-    it('supports del, exists, and atomic setNx locks/idempotency', async () => {
+    it('uses non-blocking unlink for del and supports exists and atomic setNx locks/idempotency', async () => {
       // Arrange
       const { mockClient, asRedis } = createMockRedisClient();
       const service = new RedisService(asRedis);
-      mockClient.del.mock.mockImplementation(async (...keys: string[]) => keys.length);
+      mockClient.unlink.mock.mockImplementation(async (...keys: string[]) => keys.length);
       mockClient.exists.mock.mockImplementation(async (key: string) => (key === 'present' ? 1 : 0));
       mockClient.set.mock.mockImplementation(async (key: unknown) =>
         key === 'lock:acquired' ? 'OK' : null,
@@ -345,6 +436,9 @@ describe('RedisModule and RedisService', () => {
       // Assert
       assert.equal(zeroDeleted, 0);
       assert.equal(deletedCount, 2);
+      assert.equal(mockClient.del.mock.callCount(), 0);
+      assert.equal(mockClient.unlink.mock.callCount(), 1);
+      assert.deepEqual(mockClient.unlink.mock.calls[0].arguments, ['k1', 'k2']);
       assert.equal(isPresent, true);
       assert.equal(isAbsent, false);
       assert.equal(acquired, true);
@@ -357,6 +451,132 @@ describe('RedisModule and RedisService', () => {
         'NX',
       ]);
       assert.deepEqual(mockClient.set.mock.calls[1].arguments, ['lock:held', 42, 'EX', 30, 'NX']);
+    });
+
+    it('deletes matching keys in chunks via scanStream and pipelined unlink without blocking', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      const pipelines: MockRedisPipeline[] = [];
+      mockClient.scanStream.mock.mockImplementation(() =>
+        Readable.from([['session:1', 'session:2'], [], ['session:3']]),
+      );
+      mockClient.pipeline.mock.mockImplementation(() => {
+        const pipeline = createMockRedisPipeline();
+        pipelines.push(pipeline);
+        return pipeline;
+      });
+
+      // Act
+      const deletedCount = await service.delByPattern('session:*');
+
+      // Assert
+      assert.equal(deletedCount, 3);
+      assert.equal(mockClient.scanStream.mock.callCount(), 1);
+      assert.deepEqual(mockClient.scanStream.mock.calls[0].arguments[0], {
+        match: 'session:*',
+        count: 100,
+      });
+      assert.equal(mockClient.pipeline.mock.callCount(), 2);
+      assert.deepEqual(pipelines[0].unlink.mock.calls[0].arguments[0], ['session:1', 'session:2']);
+      assert.deepEqual(pipelines[1].unlink.mock.calls[0].arguments[0], ['session:3']);
+      assert.equal(pipelines[0].exec.mock.callCount(), 1);
+      assert.equal(pipelines[1].exec.mock.callCount(), 1);
+    });
+
+    it('prepends keyPrefix to scanStream match and strips keyPrefix before pipeline.unlink', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient('ready', 'bluebank:');
+      const service = new RedisService(asRedis);
+      const pipelines: MockRedisPipeline[] = [];
+      mockClient.scanStream.mock.mockImplementation(() =>
+        Readable.from([['bluebank:otp:1', 'bluebank:otp:2']]),
+      );
+      mockClient.pipeline.mock.mockImplementation(() => {
+        const pipeline = createMockRedisPipeline();
+        pipelines.push(pipeline);
+        return pipeline;
+      });
+
+      // Act
+      const deletedCount = await service.delByPattern('otp:*');
+
+      // Assert
+      assert.equal(deletedCount, 2);
+      assert.deepEqual(mockClient.scanStream.mock.calls[0].arguments[0], {
+        match: 'bluebank:otp:*',
+        count: 100,
+      });
+      assert.deepEqual(pipelines[0].unlink.mock.calls[0].arguments[0], ['otp:1', 'otp:2']);
+    });
+
+    it('returns 0 in delByPattern without scanning when pattern is empty', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient('ready', 'bluebank:');
+      const service = new RedisService(asRedis);
+
+      // Act
+      const deletedCount = await service.delByPattern('');
+
+      // Assert
+      assert.equal(deletedCount, 0);
+      assert.equal(mockClient.scanStream.mock.callCount(), 0);
+      assert.equal(mockClient.pipeline.mock.callCount(), 0);
+    });
+
+    it('propagates pipeline command errors and closes scanStream on failure', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient('ready', 'bluebank:');
+      const service = new RedisService(asRedis);
+      const closeSpy = mock.fn(() => undefined);
+      const mockStream = Object.assign(Readable.from([['bluebank:otp:1']]), {
+        close: closeSpy,
+      });
+      mockClient.scanStream.mock.mockImplementation(() => mockStream);
+      mockClient.pipeline.mock.mockImplementation(() =>
+        createMockRedisPipeline(async () => [[new Error('UNLINK failed'), null]]),
+      );
+
+      // Act
+      let caughtError: unknown;
+      try {
+        await service.delByPattern('otp:*');
+      } catch (error) {
+        caughtError = error;
+      }
+
+      // Assert
+      assert.ok(caughtError instanceof Error);
+      assert.equal(caughtError.message, 'UNLINK failed');
+      assert.equal(closeSpy.mock.callCount(), 1);
+    });
+
+    it('propagates scanStream errors during delByPattern', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      mockClient.scanStream.mock.mockImplementation(
+        () =>
+          new Readable({
+            objectMode: true,
+            read() {
+              this.destroy(new Error('SCAN stream aborted'));
+            },
+          }),
+      );
+
+      // Act
+      let caughtError: unknown;
+      try {
+        await service.delByPattern('otp:*');
+      } catch (error) {
+        caughtError = error;
+      }
+
+      // Assert
+      assert.ok(caughtError instanceof Error);
+      assert.equal(caughtError.message, 'SCAN stream aborted');
+      assert.equal(mockClient.pipeline.mock.callCount(), 0);
     });
   });
 });

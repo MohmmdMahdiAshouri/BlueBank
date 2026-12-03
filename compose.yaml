@@ -16,3 +16,24 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+
+  redis-insight:
+    image: redis/redisinsight:latest
+    container_name: bluebank-redis-insight
+    ports:
+      - '5540:5540'
+    environment:
+      RI_REDIS_HOST: redis
+      RI_REDIS_PORT: 6379
+      RI_REDIS_ALIAS: BlueBank Redis
+      RI_REDIS_DB: 0
+      RI_ACCEPT_TERMS_AND_CONDITIONS: 'true'
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:5540/api/health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
