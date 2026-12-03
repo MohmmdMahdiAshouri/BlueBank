@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   Get,
   HttpStatus,
+  InternalServerErrorException,
   Post,
   Req,
   RequestMethod,
@@ -19,10 +20,12 @@ import { Logger } from 'nestjs-pino';
 import { z } from 'zod';
 import { AppModule } from './app.module';
 import { AppException } from './common/exceptions/app.exception';
-import type { ApiErrorResponse } from './common/filters/global-exception.filter';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe';
+import type { ApiErrorResponse, ApiSuccessResponse } from './common/result/api-result.types';
+import { ResultMessage } from './common/result/result.decorators';
 import { AppConfigService } from './config/app-config.service';
 import type { Env } from './config/env.config';
+import type { HealthResponse } from './health.controller';
 import { resolveRequestId } from './logging/request-id';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -50,6 +53,12 @@ class ErrorProbeTestController {
     return body;
   }
 
+  @Get('custom-message')
+  @ResultMessage('Probe custom message')
+  returnWithCustomMessage(): { accepted: boolean } {
+    return { accepted: true };
+  }
+
   @Get('app-error')
   throwAppError(): never {
     throw new AppException(
@@ -63,6 +72,11 @@ class ErrorProbeTestController {
   @Get('http-error')
   throwHttpError(): never {
     throw new ForbiddenException('Operation forbidden');
+  }
+
+  @Get('internal-http-error')
+  throwInternalHttpError(): never {
+    throw new InternalServerErrorException('sensitive-redis-credential-leak');
   }
 
   @Get('plain-error')
@@ -153,7 +167,7 @@ async function createE2eApp(
   return app;
 }
 
-describe('HTTP conventions, validation, error format, and request IDs (e2e)', () => {
+describe('HTTP conventions, unified Result pattern, error format, and request IDs (e2e)', () => {
   const apps: NestFastifyApplication[] = [];
 
   afterEach(async () => {
@@ -165,7 +179,7 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
     }
   });
 
-  it('serves GET /health outside the global api prefix and versioning', async () => {
+  it('serves GET /health outside the global api prefix wrapped in unified Result envelope', async () => {
     // Arrange
     const app = await createE2eApp();
     apps.push(app);
@@ -179,13 +193,18 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
 
     // Assert
     assert.equal(healthRes.statusCode, 200);
-    const body = healthRes.json<{ status: string; timestamp: string }>();
-    assert.equal(body.status, 'ok');
+    const body = healthRes.json<ApiSuccessResponse<HealthResponse>>();
+    assert.equal(body.success, true);
+    assert.equal(body.statusCode, 200);
+    assert.equal(body.error, null);
+    assert.equal(body.path, '/health');
+    assert.equal(body.data.status, 'ok');
+    assert.ok(!Number.isNaN(Date.parse(body.data.timestamp)));
     assert.ok(!Number.isNaN(Date.parse(body.timestamp)));
     assert.equal(prefixedHealthRes.statusCode, 404);
   });
 
-  it('maps versioned routes under /api/v1 and returns 404 for unknown /api/v1 routes', async () => {
+  it('maps versioned routes under /api/v1 and returns unified 404 for unknown /api/v1 routes', async () => {
     // Arrange
     const app = await createE2eApp({}, [VersionedTestController]);
     apps.push(app);
@@ -208,6 +227,11 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
     assert.equal(versionedRes.statusCode, 200);
     assert.equal(unprefixedRes.statusCode, 404);
     assert.equal(unknownRes.statusCode, 404);
+    const unknownBody = unknownRes.json<ApiErrorResponse>();
+    assert.equal(unknownBody.success, false);
+    assert.equal(unknownBody.statusCode, 404);
+    assert.equal(unknownBody.data, null);
+    assert.equal(unknownBody.error.code, 'NOT_FOUND');
   });
 
   it('sets Access-Control-Allow-Origin for an allowed origin and omits it for another', async () => {
@@ -265,11 +289,14 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
     // Assert
     assert.equal(customConfig.bodyLimit, 512 * 1024);
     assert.equal(defaultConfig.bodyLimit, 1024 * 1024);
-    assert.notEqual(untrustedIpRes.json<{ ip: string }>().ip, '203.0.113.42');
-    assert.equal(trustedIpRes.json<{ ip: string }>().ip, '203.0.113.42');
+    assert.notEqual(
+      untrustedIpRes.json<ApiSuccessResponse<{ ip: string }>>().data.ip,
+      '203.0.113.42',
+    );
+    assert.equal(trustedIpRes.json<ApiSuccessResponse<{ ip: string }>>().data.ip, '203.0.113.42');
   });
 
-  it('passes valid transformed body through ZodValidationPipe and returns VALIDATION_FAILED on invalid body', async () => {
+  it('wraps valid ZodValidationPipe output in ApiSuccessResponse and returns unified VALIDATION_FAILED on invalid body', async () => {
     // Arrange
     const app = await createE2eApp({}, [ErrorProbeTestController]);
     apps.push(app);
@@ -292,10 +319,21 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
         amount: -10,
       },
     });
+    const malformedRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/probe-errors/validate',
+      headers: { 'content-type': 'application/json' },
+      payload: '{invalid-json',
+    });
 
     // Assert
     assert.equal(validRes.statusCode, 201);
-    assert.deepEqual(validRes.json<ProbeBodyDto>(), {
+    const validBody = validRes.json<ApiSuccessResponse<ProbeBodyDto>>();
+    assert.equal(validBody.success, true);
+    assert.equal(validBody.statusCode, 201);
+    assert.equal(validBody.error, null);
+    assert.equal(validBody.path, '/api/v1/probe-errors/validate');
+    assert.deepEqual(validBody.data, {
       fullName: 'Sara Mohammadi',
       amount: 15000,
       currency: 'IRR',
@@ -303,24 +341,36 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
 
     assert.equal(invalidRes.statusCode, 400);
     const errorBody = invalidRes.json<ApiErrorResponse>();
+    assert.equal(errorBody.success, false);
     assert.equal(errorBody.statusCode, 400);
-    assert.equal(errorBody.error, 'VALIDATION_FAILED');
+    assert.equal(errorBody.data, null);
+    assert.equal(errorBody.error.code, 'VALIDATION_FAILED');
     assert.equal(errorBody.message, 'Validation failed');
     assert.equal(errorBody.path, '/api/v1/probe-errors/validate');
     assert.ok(!Number.isNaN(Date.parse(errorBody.timestamp)));
-    assert.ok(Array.isArray(errorBody.details));
-    const details = errorBody.details as Array<{ path: string; message: string }>;
+    assert.ok(Array.isArray(errorBody.error.details));
+    const details = errorBody.error.details as Array<{ path: string; message: string }>;
     assert.equal(details.length, 2);
     assert.equal(details[0].path, 'fullName');
     assert.equal(details[1].path, 'amount');
+
+    assert.equal(malformedRes.statusCode, 400);
+    const malformedBody = malformedRes.json<ApiErrorResponse>();
+    assert.equal(malformedBody.success, false);
+    assert.equal(malformedBody.error.code, 'BAD_REQUEST');
+    assert.equal(malformedBody.message, 'Invalid JSON request body');
   });
 
-  it('formats thrown AppException, Nest HttpException, and plain Error consistently without leaking internals', async () => {
+  it('unifies @ResultMessage success, AppException, client HttpException, and non-exposed server exceptions', async () => {
     // Arrange
     const app = await createE2eApp({}, [ErrorProbeTestController]);
     apps.push(app);
 
     // Act
+    const customMsgRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/probe-errors/custom-message',
+    });
     const appErrorRes = await app.inject({
       method: 'GET',
       url: '/api/v1/probe-errors/app-error',
@@ -329,34 +379,60 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
       method: 'GET',
       url: '/api/v1/probe-errors/http-error',
     });
+    const internalHttpErrorRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/probe-errors/internal-http-error',
+    });
     const plainErrorRes = await app.inject({
       method: 'GET',
       url: '/api/v1/probe-errors/plain-error',
     });
 
     // Assert
+    assert.equal(customMsgRes.statusCode, HttpStatus.OK);
+    const customMsgBody = customMsgRes.json<ApiSuccessResponse<{ accepted: boolean }>>();
+    assert.equal(customMsgBody.success, true);
+    assert.equal(customMsgBody.statusCode, HttpStatus.OK);
+    assert.equal(customMsgBody.message, 'Probe custom message');
+    assert.deepEqual(customMsgBody.data, { accepted: true });
+    assert.equal(customMsgBody.error, null);
+
     assert.equal(appErrorRes.statusCode, HttpStatus.UNPROCESSABLE_ENTITY);
     const appBody = appErrorRes.json<ApiErrorResponse>();
+    assert.equal(appBody.success, false);
     assert.equal(appBody.statusCode, HttpStatus.UNPROCESSABLE_ENTITY);
-    assert.equal(appBody.error, 'INSUFFICIENT_FUNDS');
+    assert.equal(appBody.error.code, 'INSUFFICIENT_FUNDS');
     assert.equal(appBody.message, 'Account balance is insufficient');
-    assert.deepEqual(appBody.details, { available: 100 });
+    assert.deepEqual(appBody.error.details, { available: 100 });
+    assert.equal(appBody.data, null);
     assert.equal(appBody.path, '/api/v1/probe-errors/app-error');
     assert.ok(!Number.isNaN(Date.parse(appBody.timestamp)));
 
     assert.equal(httpErrorRes.statusCode, HttpStatus.FORBIDDEN);
     const httpBody = httpErrorRes.json<ApiErrorResponse>();
+    assert.equal(httpBody.success, false);
     assert.equal(httpBody.statusCode, HttpStatus.FORBIDDEN);
-    assert.equal(httpBody.error, 'FORBIDDEN');
+    assert.equal(httpBody.error.code, 'FORBIDDEN');
     assert.equal(httpBody.message, 'Operation forbidden');
+    assert.equal(httpBody.data, null);
     assert.equal(httpBody.path, '/api/v1/probe-errors/http-error');
+
+    assert.equal(internalHttpErrorRes.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
+    const internalHttpBody = internalHttpErrorRes.json<ApiErrorResponse>();
+    assert.equal(internalHttpBody.success, false);
+    assert.equal(internalHttpBody.error.code, 'INTERNAL_ERROR');
+    assert.equal(internalHttpBody.message, 'Server error occurred');
+    assert.equal(internalHttpBody.data, null);
+    assert.equal(internalHttpErrorRes.body.includes('sensitive-redis-credential-leak'), false);
 
     assert.equal(plainErrorRes.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
     const plainBody = plainErrorRes.json<ApiErrorResponse>();
+    assert.equal(plainBody.success, false);
     assert.equal(plainBody.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
-    assert.equal(plainBody.error, 'INTERNAL_ERROR');
-    assert.equal(plainBody.message, 'Internal server error');
-    assert.equal('details' in plainBody, false);
+    assert.equal(plainBody.error.code, 'INTERNAL_ERROR');
+    assert.equal(plainBody.message, 'Server error occurred');
+    assert.equal(plainBody.data, null);
+    assert.equal('details' in plainBody.error, false);
     assert.equal(plainBody.path, '/api/v1/probe-errors/plain-error');
     assert.equal(plainErrorRes.body.includes('sensitive-internal-db-password-leak'), false);
     assert.equal(plainErrorRes.body.includes('ErrorProbeTestController'), false);
@@ -406,10 +482,10 @@ describe('HTTP conventions, validation, error format, and request IDs (e2e)', ()
     assert.notEqual(tooLongRes.headers['x-request-id'], tooLongId);
 
     assert.equal(echoedErrorRes.headers['x-request-id'], incomingId);
-    assert.equal(echoedErrorRes.json<ApiErrorResponse>().error, 'INSUFFICIENT_FUNDS');
+    assert.equal(echoedErrorRes.json<ApiErrorResponse>().error.code, 'INSUFFICIENT_FUNDS');
 
     const generatedErrorHeaderId = String(generatedErrorRes.headers['x-request-id']);
     assert.match(generatedErrorHeaderId, UUID_REGEX);
-    assert.equal(generatedErrorRes.json<ApiErrorResponse>().error, 'INTERNAL_ERROR');
+    assert.equal(generatedErrorRes.json<ApiErrorResponse>().error.code, 'INTERNAL_ERROR');
   });
 });

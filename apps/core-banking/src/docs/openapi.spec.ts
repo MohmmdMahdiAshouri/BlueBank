@@ -1,9 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Controller, Get, HttpStatus, Post } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
+import {
+  DocumentBuilder,
+  SwaggerModule,
+  type OpenAPIObject,
+  type SchemaObject,
+} from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { z } from 'zod';
+import { RESULT_MESSAGE_METADATA } from '../common/result/result.decorators';
 import { ApiEndpoint } from './api-endpoint.decorator';
 import { enrichOpenApiDocument, OPENAPI_COMPONENT_SCHEMAS, zodToOpenApiSchema } from './openapi';
 
@@ -35,6 +41,7 @@ class DocsProbeController {
     response: {
       status: HttpStatus.CREATED,
       description: 'Transfer created',
+      message: 'Transfer executed successfully',
       schema: sampleResponseSchema,
     },
     errors: [
@@ -64,7 +71,7 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     assert.deepEqual(outputSchema.required, ['currency']);
   });
 
-  it('registers shared error component schemas and enriches paths without overwriting explicit errors', async () => {
+  it('registers unified Result schemas and enriches paths without overwriting explicit errors', async () => {
     // Arrange
     const moduleRef = await Test.createTestingModule({
       controllers: [DocsProbeController],
@@ -80,10 +87,38 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     const enriched: OpenAPIObject = enrichOpenApiDocument(rawDocument);
     const pingOp = enriched.paths['/probe-docs/ping']?.get;
     const transferOp = enriched.paths['/probe-docs/transfer']?.post;
+    const apiErrorSchema = enriched.components?.schemas?.[
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE
+    ] as SchemaObject | undefined;
+    const validationErrorSchema = enriched.components?.schemas?.[
+      OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE
+    ] as SchemaObject | undefined;
+    const transfer201Schema = (
+      transferOp?.responses['201'] as
+        { content?: { 'application/json'?: { schema?: SchemaObject } } } | undefined
+    )?.content?.['application/json']?.schema;
 
     // Assert
-    assert.ok(enriched.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]);
-    assert.ok(enriched.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE]);
+    assert.ok(apiErrorSchema);
+    assert.ok(validationErrorSchema);
+    assert.deepEqual(apiErrorSchema.required, [
+      'success',
+      'statusCode',
+      'message',
+      'data',
+      'error',
+      'path',
+      'timestamp',
+    ]);
+    assert.deepEqual(validationErrorSchema.required, [
+      'success',
+      'statusCode',
+      'message',
+      'data',
+      'error',
+      'path',
+      'timestamp',
+    ]);
 
     assert.equal(pingOp?.summary, 'Ping probe');
     assert.ok(pingOp?.responses['204']);
@@ -95,7 +130,24 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     assert.equal(transferOp?.description, 'Transfers money between accounts.');
     assert.equal(transferOp?.deprecated, true);
     assert.ok(transferOp?.requestBody);
-    assert.ok(transferOp?.responses['201']);
+    assert.ok(transfer201Schema?.properties?.data);
+    assert.equal(
+      (transfer201Schema?.properties?.message as SchemaObject | undefined)?.example,
+      'Transfer executed successfully',
+    );
+    assert.equal(
+      Reflect.getMetadata(RESULT_MESSAGE_METADATA, DocsProbeController.prototype.transfer),
+      'Transfer executed successfully',
+    );
+    assert.deepEqual(transfer201Schema.required, [
+      'success',
+      'statusCode',
+      'message',
+      'data',
+      'error',
+      'path',
+      'timestamp',
+    ]);
     assert.deepEqual(transferOp?.responses['400'], {
       description: 'Custom invalid payload',
       headers: {
