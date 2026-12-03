@@ -5,7 +5,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../app.module';
-import type { ApiErrorResponse } from '../common/filters/global-exception.filter';
+import type { ApiErrorResponse, ApiSuccessResponse } from '../common/result/api-result.types';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
 import type { EnrollmentOtpResponse } from './enrollments.service';
@@ -90,9 +90,12 @@ describe('Enrollments API (e2e)', () => {
 
     // Assert
     assert.equal(response.statusCode, 201);
-    const body = response.json<EnrollmentOtpResponse>();
-    assert.equal(body.phoneNumber, '09123456789');
-    assert.match(body.otp, /^\d{6}$/);
+    const body = response.json<ApiSuccessResponse<EnrollmentOtpResponse>>();
+    assert.equal(body.success, true);
+    assert.equal(body.statusCode, 201);
+    assert.equal(body.error, null);
+    assert.equal(body.data.phoneNumber, '09123456789');
+    assert.match(body.data.otp, /^\d{6}$/);
   });
 
   it('POST /api/v1/enrollments/otp returns 400 VALIDATION_FAILED for an invalid Iranian mobile number', async () => {
@@ -110,10 +113,12 @@ describe('Enrollments API (e2e)', () => {
     // Assert
     assert.equal(response.statusCode, 400);
     const body = response.json<ApiErrorResponse>();
+    assert.equal(body.success, false);
     assert.equal(body.statusCode, 400);
-    assert.equal(body.error, 'VALIDATION_FAILED');
+    assert.equal(body.data, null);
+    assert.equal(body.error.code, 'VALIDATION_FAILED');
     assert.equal(body.path, '/api/v1/enrollments/otp');
-    assert.ok(Array.isArray(body.details));
-    assert.equal((body.details as Array<{ path: string }>)[0].path, 'phoneNumber');
+    assert.ok(Array.isArray(body.error.details));
+    assert.equal((body.error.details as Array<{ path: string }>)[0].path, 'phoneNumber');
   });
 });

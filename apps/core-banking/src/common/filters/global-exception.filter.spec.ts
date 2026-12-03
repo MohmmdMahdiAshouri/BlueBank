@@ -1,11 +1,15 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BadGatewayException,
   BadRequestException,
   ForbiddenException,
   HttpException,
   HttpStatus,
+  InternalServerErrorException,
   Logger,
+  NotFoundException,
+  ServiceUnavailableException,
   type ArgumentsHost,
 } from '@nestjs/common';
 import type { HttpAdapterHost } from '@nestjs/core';
@@ -52,7 +56,7 @@ function createFilterHarness(requestOverrides: { url?: string } = {}) {
 }
 
 describe('GlobalExceptionFilter', () => {
-  it('formats ZodError into 400 VALIDATION_FAILED with path/message details', () => {
+  it('formats ZodError into unified 400 VALIDATION_FAILED response', () => {
     // Arrange
     const { filter, host, getCapturedReply } = createFilterHarness({
       url: '/api/v1/accounts',
@@ -72,10 +76,12 @@ describe('GlobalExceptionFilter', () => {
     // Assert
     assert.ok(reply);
     assert.equal(reply.statusCode, HttpStatus.BAD_REQUEST);
+    assert.equal(reply.body.success, false);
     assert.equal(reply.body.statusCode, HttpStatus.BAD_REQUEST);
-    assert.equal(reply.body.error, 'VALIDATION_FAILED');
     assert.equal(reply.body.message, 'Validation failed');
-    assert.deepEqual(reply.body.details, [
+    assert.equal(reply.body.data, null);
+    assert.equal(reply.body.error.code, 'VALIDATION_FAILED');
+    assert.deepEqual(reply.body.error.details, [
       { path: 'user.email', message: parsed.error.issues[0].message },
       { path: 'amount', message: parsed.error.issues[1].message },
     ]);
@@ -83,7 +89,7 @@ describe('GlobalExceptionFilter', () => {
     assert.ok(!Number.isNaN(Date.parse(reply.body.timestamp)));
   });
 
-  it('preserves AppException status, code, message, and optional details', () => {
+  it('exposes AppException status, code, message, and optional details inside unified envelope', () => {
     // Arrange
     const { filter, host, getCapturedReply } = createFilterHarness();
     const exception = new AppException(
@@ -100,43 +106,105 @@ describe('GlobalExceptionFilter', () => {
     // Assert
     assert.ok(reply);
     assert.equal(reply.statusCode, HttpStatus.UNPROCESSABLE_ENTITY);
+    assert.equal(reply.body.success, false);
     assert.equal(reply.body.statusCode, HttpStatus.UNPROCESSABLE_ENTITY);
-    assert.equal(reply.body.error, 'INSUFFICIENT_FUNDS');
     assert.equal(reply.body.message, 'Account balance is too low');
-    assert.deepEqual(reply.body.details, { available: 50 });
+    assert.equal(reply.body.data, null);
+    assert.equal(reply.body.error.code, 'INSUFFICIENT_FUNDS');
+    assert.deepEqual(reply.body.error.details, { available: 50 });
   });
 
-  it('maps Nest HttpException status and derives error from its class name', () => {
+  it('formats allowlisted client HttpExceptions and Fastify 4xx body errors', () => {
     // Arrange
     const { filter, host, getCapturedReply } = createFilterHarness();
     const forbidden = new ForbiddenException('Access denied');
+    const notFound = new NotFoundException('Resource missing');
     const badRequestWithArray = new BadRequestException(['first issue', 'second issue']);
-    const baseHttp = new HttpException('Teapot error', HttpStatus.I_AM_A_TEAPOT);
+    const fastifyMalformedJson = Object.assign(new SyntaxError('Unexpected token'), {
+      code: 'FST_ERR_CTP_INVALID_JSON_BODY',
+      statusCode: 400,
+    });
+    const wrappedFastifyMalformedJson = new HttpException('Unexpected token', 400, {
+      cause: fastifyMalformedJson,
+    });
 
     // Act
     filter.catch(forbidden, host);
     const forbiddenReply = getCapturedReply();
+    filter.catch(notFound, host);
+    const notFoundReply = getCapturedReply();
     filter.catch(badRequestWithArray, host);
     const badRequestReply = getCapturedReply();
-    filter.catch(baseHttp, host);
-    const baseHttpReply = getCapturedReply();
+    filter.catch(fastifyMalformedJson, host);
+    const malformedJsonReply = getCapturedReply();
+    filter.catch(wrappedFastifyMalformedJson, host);
+    const wrappedMalformedJsonReply = getCapturedReply();
 
     // Assert
     assert.equal(forbiddenReply?.statusCode, HttpStatus.FORBIDDEN);
-    assert.equal(forbiddenReply?.body.error, 'FORBIDDEN');
+    assert.equal(forbiddenReply?.body.success, false);
+    assert.equal(forbiddenReply?.body.data, null);
+    assert.equal(forbiddenReply?.body.error.code, 'FORBIDDEN');
     assert.equal(forbiddenReply?.body.message, 'Access denied');
-    assert.equal('details' in (forbiddenReply?.body ?? {}), false);
+    assert.equal('details' in (forbiddenReply?.body.error ?? {}), false);
+
+    assert.equal(notFoundReply?.statusCode, HttpStatus.NOT_FOUND);
+    assert.equal(notFoundReply?.body.error.code, 'NOT_FOUND');
+    assert.equal(notFoundReply?.body.message, 'Resource missing');
 
     assert.equal(badRequestReply?.statusCode, HttpStatus.BAD_REQUEST);
-    assert.equal(badRequestReply?.body.error, 'BAD_REQUEST');
-    assert.deepEqual(badRequestReply?.body.details, ['first issue', 'second issue']);
+    assert.equal(badRequestReply?.body.error.code, 'BAD_REQUEST');
+    assert.deepEqual(badRequestReply?.body.error.details, ['first issue', 'second issue']);
 
-    assert.equal(baseHttpReply?.statusCode, HttpStatus.I_AM_A_TEAPOT);
-    assert.equal(baseHttpReply?.body.error, 'HTTP_EXCEPTION');
-    assert.equal(baseHttpReply?.body.message, 'Teapot error');
+    assert.equal(malformedJsonReply?.statusCode, HttpStatus.BAD_REQUEST);
+    assert.equal(malformedJsonReply?.body.error.code, 'BAD_REQUEST');
+    assert.equal(malformedJsonReply?.body.message, 'Invalid JSON request body');
+
+    assert.equal(wrappedMalformedJsonReply?.statusCode, HttpStatus.BAD_REQUEST);
+    assert.equal(wrappedMalformedJsonReply?.body.error.code, 'BAD_REQUEST');
+    assert.equal(wrappedMalformedJsonReply?.body.message, 'Invalid JSON request body');
   });
 
-  it('logs the real error and returns a generic 500 INTERNAL_ERROR without leaking details', (t) => {
+  it('does not expose non-client HttpExceptions (5xx/unlisted) and maps them to 500 Server error occurred', (t) => {
+    // Arrange
+    const { filter, host, getCapturedReply } = createFilterHarness({
+      url: '/api/v1/internal',
+    });
+    const errorLogMock = mock.method(Logger.prototype, 'error', () => undefined);
+    t.after(() => errorLogMock.mock.restore());
+    const internalHttp = new InternalServerErrorException('Database host db.internal failed');
+    const unavailable = new ServiceUnavailableException('Redis password mismatch');
+    const badGateway = new BadGatewayException('Upstream core switch failed');
+    const genericHttp = new HttpException('Secret internal state', HttpStatus.I_AM_A_TEAPOT);
+
+    // Act
+    filter.catch(internalHttp, host);
+    const internalReply = getCapturedReply();
+    filter.catch(unavailable, host);
+    const unavailableReply = getCapturedReply();
+    filter.catch(badGateway, host);
+    const badGatewayReply = getCapturedReply();
+    filter.catch(genericHttp, host);
+    const genericReply = getCapturedReply();
+
+    // Assert
+    for (const reply of [internalReply, unavailableReply, badGatewayReply, genericReply]) {
+      assert.ok(reply);
+      assert.equal(reply.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
+      assert.equal(reply.body.success, false);
+      assert.equal(reply.body.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
+      assert.equal(reply.body.message, 'Server error occurred');
+      assert.equal(reply.body.data, null);
+      assert.equal(reply.body.error.code, 'INTERNAL_ERROR');
+      assert.equal('details' in reply.body.error, false);
+    }
+    assert.equal(JSON.stringify(internalReply?.body).includes('db.internal'), false);
+    assert.equal(JSON.stringify(unavailableReply?.body).includes('password'), false);
+    assert.equal(JSON.stringify(genericReply?.body).includes('Secret internal state'), false);
+    assert.equal(errorLogMock.mock.callCount(), 4);
+  });
+
+  it('logs plain unhandled Errors and returns generic 500 Server error occurred without leaking details', (t) => {
     // Arrange
     const { filter, host, getCapturedReply } = createFilterHarness({
       url: '/api/v1/boom',
@@ -152,10 +220,12 @@ describe('GlobalExceptionFilter', () => {
     // Assert
     assert.ok(reply);
     assert.equal(reply.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
+    assert.equal(reply.body.success, false);
     assert.equal(reply.body.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
-    assert.equal(reply.body.error, 'INTERNAL_ERROR');
-    assert.equal(reply.body.message, 'Internal server error');
-    assert.equal('details' in reply.body, false);
+    assert.equal(reply.body.message, 'Server error occurred');
+    assert.equal(reply.body.data, null);
+    assert.equal(reply.body.error.code, 'INTERNAL_ERROR');
+    assert.equal('details' in reply.body.error, false);
     assert.equal(reply.body.path, '/api/v1/boom');
     assert.equal(JSON.stringify(reply.body).includes('supersecret'), false);
     assert.equal(JSON.stringify(reply.body).includes('global-exception.filter'), false);

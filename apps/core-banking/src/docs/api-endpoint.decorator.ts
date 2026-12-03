@@ -1,7 +1,13 @@
 import { applyDecorators, HttpStatus } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { z } from 'zod';
-import { OPENAPI_COMPONENT_SCHEMAS, openApiComponentRef, zodToOpenApiSchema } from './openapi';
+import { DEFAULT_SUCCESS_MESSAGE, ResultMessage } from '../common/result/result.decorators';
+import {
+  createApiSuccessOpenApiSchema,
+  OPENAPI_COMPONENT_SCHEMAS,
+  openApiComponentRef,
+  zodToOpenApiSchema,
+} from './openapi';
 
 const DEFAULT_ERROR_DESCRIPTIONS: Record<number, string> = {
   [HttpStatus.BAD_REQUEST]: 'Request validation failed',
@@ -11,13 +17,14 @@ const DEFAULT_ERROR_DESCRIPTIONS: Record<number, string> = {
   [HttpStatus.CONFLICT]: 'Resource conflict',
   [HttpStatus.UNPROCESSABLE_ENTITY]: 'Business rule validation failed',
   [HttpStatus.TOO_MANY_REQUESTS]: 'Rate limit exceeded',
-  [HttpStatus.INTERNAL_SERVER_ERROR]: 'Internal server error',
+  [HttpStatus.INTERNAL_SERVER_ERROR]: 'Server error occurred',
   [HttpStatus.SERVICE_UNAVAILABLE]: 'Service temporarily unavailable',
 };
 
 export interface ApiEndpointResponseOption {
   status?: number;
   description?: string;
+  message?: string;
   schema?: z.ZodType;
 }
 
@@ -57,17 +64,30 @@ export function ApiEndpoint(options: ApiEndpointOptions): MethodDecorator {
   if (options.response) {
     const status = options.response.status ?? HttpStatus.OK;
     const description = options.response.description ?? 'Success';
+    const message = options.response.message;
 
-    if (options.response.schema) {
+    if (message !== undefined) {
+      decorators.push(ResultMessage(message));
+    }
+
+    if (status === HttpStatus.NO_CONTENT) {
+      decorators.push(ApiResponse({ status, description }));
+    } else {
+      const dataSchema = options.response.schema
+        ? zodToOpenApiSchema(options.response.schema, 'output')
+        : undefined;
+
       decorators.push(
         ApiResponse({
           status,
           description,
-          schema: zodToOpenApiSchema(options.response.schema, 'output'),
+          schema: createApiSuccessOpenApiSchema({
+            statusCode: status,
+            message: message ?? DEFAULT_SUCCESS_MESSAGE,
+            dataSchema,
+          }),
         }),
       );
-    } else {
-      decorators.push(ApiResponse({ status, description }));
     }
   }
 

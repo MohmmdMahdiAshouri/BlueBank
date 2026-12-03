@@ -323,3 +323,59 @@
 - **عدم تضمین Snapshot در طول اسکن**: به دلیل ماهیت تکرارشونده `SCAN`، کلیدهایی که همزمان با اجرا ایجاد یا حذف شوند ممکن است در اسکن جاری لحاظ نشوند یا چند بار پیمایش شوند.
 - **آزادسازی تنبل حافظه (Lazy Freeing)**: آزادسازی فیزیکی حافظه در Thread پس‌زمینه انجام می‌شود و کاهش مصرف حافظه با تاخیر بسیار اندک پس از بازگشت پاسخ `UNLINK` رخ می‌دهد.
 - **الزام رعایت الگوی `keyPrefix` در متدهای اسکن آینده**: هر متد جدید مبتنی بر `scanStream` در `RedisService` باید پیشونددهی `MATCH` و حذف پیشوند از خروجی را رعایت کند.
+
+---
+
+## ADR 0008: استانداردسازی الگوی API Result و یکپارچه‌سازی قرارداد پاسخ‌های موفق و خطا در `core-banking`
+
+- **وضعیت**: پذیرفته‌شده (Accepted)
+- **تاریخ**: ۲۰۲۶-۱۲-۰۳
+- **ذینفعان**: تیم بک‌اند، تیم‌های فرانت‌اند (`client` و `panel`)، مهندسی امنیت و QA
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+پس از استانداردسازی پاسخ‌های خطا در ADR 0004، در سرویس `core-banking` همچنان ناهمگونی‌های زیر وجود داشت:
+
+1. **عدم یکپارچگی قالب پاسخ‌های موفق و خطا**: کنترلرها خروجی‌های موفق را به شکل خام (بدون پوشش ثابت) برمی‌گرداندند، در حالی که خطاها با ساختار متادیتادار `GlobalExceptionFilter` ارسال می‌شدند. نبود یک قرارداد واحد (Discriminated Envelope) مدیریت پاسخ‌ها و خطاها را در کلاینت‌های Next.js و Vite پیچیده‌تر می‌کرد.
+2. **احتمال نشت جزئیات داخلی در زیرکلاس‌های غیرکلاینتی `HttpException`**: در پیاده‌سازی قبلی `GlobalExceptionFilter`، تمام نمونه‌های `HttpException` (از جمله خطاهای 5xx مانند `InternalServerErrorException` و `ServiceUnavailableException` یا `HttpException`های سفارشی) پیام داخلی خود را به کلاینت برمی‌گرداندند.
+3. **پرهیز از سربار رپر در لایه سرویس و کنترلر**: در معماری خطایابی مبتنی بر `AppException`، استفاده از کلاس کمکی مثل `Result.ok` / `Result.fail` دو مسیر موازی برای کنترل جریان ایجاد می‌کرد و تایپ برگشتی کنترلرها را شلوغ می‌ساخت.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+تصمیم گرفته شد قرارداد واحد **API Result Pattern** در مرز HTTP از طریق ترکیب اینترسپتور سراسری و فیلتر استثناها پیاده‌سازی شود، در حالی که کنترلرها و سرویس‌ها همچنان به‌صورت مستقیم مقدار واقعی (`dto` یا `void`) را `return` و خطاهای دامنه را `throw` می‌کنند:
+
+1. **قرارداد واحد ۷ فیلدی برای تمام پاسخ‌های موفق و خطا (`api-result.types.ts`)**:
+   - تمام پاسخ‌های HTTP سرویس دارای ساختار مشترک زیر هستند:
+     - حالت موفق (`ApiSuccessResponse<T>`): `{ success: true, statusCode, message, data: T, error: null, path, timestamp }`
+     - حالت خطا (`ApiErrorResponse`): `{ success: false, statusCode, message, data: null, error: { code, details? }, path, timestamp }`
+2. **بسته‌بندی خودکار پاسخ‌های موفق با `ResultInterceptor` (`APP_INTERCEPTOR`)**:
+   - `ResultInterceptor` خروجی تمام کنترلرهای HTTP را (از جمله مقادیر ساده، اشیاء و `void` که به `data: null` تبدیل می‌شود) به‌طور خودکار در قالب `ApiSuccessResponse` قرار می‌دهد.
+   - برای تعیین پیام سفارشی موفقیت، دکوراتور `@ResultMessage(message)` یا فیلد `response.message` در `@ApiEndpoint` استفاده می‌شود؛ در غیر این صورت پیام پیش‌فرض `"Request completed successfully"` قرار می‌گیرد.
+   - برای پاسخ‌های `204 No Content`، `StreamableFile`، خروجی‌های از پیش بسته‌بندی‌شده و متدهای دارای `@BypassResult()` پوشش اعمال نمی‌شود.
+3. **سخت‌گیری در افشای خطاها در `GlobalExceptionFilter`**:
+   - **`AppException`**: کد، وضعیت، پیام و جزئیات آن به‌طور کامل برای کلاینت ارسال می‌شود.
+   - **`ZodError`**: به کد وضعیت `400`، `error.code: 'VALIDATION_FAILED'` و آرایه `{ path, message }` نگاشت می‌شود.
+   - **استثناهای مجاز کلاینتی (`4xx`)**: صرفاً فهرست مشخصی از استثناهای کلاینتی NestJS (`BadRequestException`، `UnauthorizedException`، `ForbiddenException`، `NotFoundException`، `MethodNotAllowedException`، `NotAcceptableException`، `RequestTimeoutException`، `ConflictException`، `GoneException`، `PreconditionFailedException`، `PayloadTooLargeException`، `UnsupportedMediaTypeException`، `UnprocessableEntityException`) و خطاهای شناخته‌شده پارس بدنه در Fastify (مانند `FST_ERR_CTP_INVALID_JSON_BODY` و `FST_ERR_CTP_BODY_TOO_LARGE` حتی در صورت پیچیده‌شدن توسط `FastifyAdapter`) پاسخ کلاینتی می‌دهند.
+   - **سایر خطاها (شامل `5xx HttpException` و خطاهای پیش‌بینی‌نشده)**: پس از ثبت در لاگ سرور، همگی به وضعیت `500`، `error.code: 'INTERNAL_ERROR'` و پیام عمومی `"Server error occurred"` نگاشت می‌شوند.
+4. **همگام‌سازی مستندات OpenAPI 3.0 و Scalar (`docs/openapi.ts` و `api-endpoint.decorator.ts`)**:
+   - تمام اسکیماهای موفقیت (به‌جز `204`) و کامپوننت‌های خطای OpenAPI (`ApiErrorResponse` و `ValidationErrorResponse`) با قالب ۷ فیلدی جدید یکپارچه شدند.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **قرارداد یکدست و Type-Safe در فرانت‌اند**: کلاینت‌ها با بررسی فیلد `success` (Discriminated Union) به‌صورت قطعی به `data` یا `error.code` دسترسی دارند.
+- **کدنویسی تمیز و تک‌مسیره در بک‌اند**: سرویس‌ها و کنترلرها بدون نیاز به رپ کردن دستی (`Result.ok` / `Result.fail`) فقط خروجی واقعی را `return` می‌کنند و خطاهای کسب‌وکار را با `AppException` پرتاب می‌نمایند.
+- **کاهش سطح ریسک نشت اطلاعات**: خطاهای 5xx استاندارد NestJS یا خطاهای زیرساختی (مانند Redis) هرگز پیام یا جزئیات داخلی خود را به کلاینت منتقل نمی‌کنند.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **الزام استفاده از `AppException` برای خطاهای دامنه سفارشی**: توسعه‌دهندگان برای ارسال خطاهای منطقی یا غیرمتعارف به کلاینت باید از `AppException` استفاده کنند (نه `HttpException` خام یا `InternalServerErrorException`).
+- **تعیین وضعیت HTTP مبتنی بر متادیتای NestJS در اینترسپتور**: به دلیل اجرای `ResultInterceptor` پیش از نهایی‌شدن کد وضعیت روی پاسخ Fastify، وضعیت `statusCode` داخل بدنه بر اساس `@HttpCode(...)` و متد HTTP (`201` پیش‌فرض برای `POST` و `200` برای سایر متدها) محاسبه می‌شود؛ اندپوینت‌های `POST` که نباید `201` برگردانند باید صراحتاً `@HttpCode(HttpStatus.OK)` داشته باشند.
+- **حذف امکان برگرداندن خطا بدون `throw` در این الگو**: در صورت نیاز آینده به خطایابی غیرپرتابی در لایه‌های پیچیده دامنه، می‌توان رپر داخلی مجزا در لایه دامنه بدون تغییر قرارداد HTTP اضافه کرد.
