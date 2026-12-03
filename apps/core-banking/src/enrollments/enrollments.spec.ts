@@ -1,12 +1,17 @@
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { RedisService } from '../common/redis/redis.service';
 import { EnrollmentsController } from './enrollments.controller';
-import { requestEnrollmentOtpSchema } from './enrollments.schema';
-import { EnrollmentsService } from './enrollments.service';
+import { enrollmentChallengeSchema } from './enrollments.schema';
+import {
+  ENROLLMENT_CHALLENGE_KEY_PREFIX,
+  ENROLLMENT_CHALLENGE_TTL_SECONDS,
+  EnrollmentsService,
+} from './enrollments.service';
 
 describe('EnrollmentsModule unit tests', () => {
-  describe('requestEnrollmentOtpSchema', () => {
+  describe('enrollmentChallengeSchema', () => {
     it('accepts and normalizes valid Iranian mobile numbers across local, +98, 0098, 98, and Persian digit formats', () => {
       // Arrange
       const inputs = [
@@ -21,7 +26,7 @@ describe('EnrollmentsModule unit tests', () => {
 
       // Act
       const results = inputs.map((phoneNumber) =>
-        requestEnrollmentOtpSchema.safeParse({ phoneNumber }),
+        enrollmentChallengeSchema.safeParse({ phoneNumber }),
       );
 
       // Assert
@@ -58,7 +63,7 @@ describe('EnrollmentsModule unit tests', () => {
 
       // Act
       const results = invalidPayloads.map((payload) =>
-        requestEnrollmentOtpSchema.safeParse(payload),
+        enrollmentChallengeSchema.safeParse(payload),
       );
 
       // Assert
@@ -69,35 +74,64 @@ describe('EnrollmentsModule unit tests', () => {
   });
 
   describe('EnrollmentsService', () => {
-    it('generates a 6-digit numeric OTP code for the given phone number', () => {
+    it('stores a 6-digit OTP string in Redis with a unique key and 2-minute (120s) TTL', async () => {
       // Arrange
-      const service = new EnrollmentsService();
+      const setStringMock = mock.fn(async () => undefined);
+      const mockRedisService = {
+        setString: setStringMock,
+      } as unknown as RedisService;
+      const service = new EnrollmentsService(mockRedisService);
       const phoneNumber = '09123456789';
 
       // Act
-      const result = service.generateOtp(phoneNumber);
+      await service.createChallenge(phoneNumber);
 
       // Assert
-      assert.equal(result.phoneNumber, phoneNumber);
-      assert.match(result.otp, /^\d{6}$/);
+      assert.equal(ENROLLMENT_CHALLENGE_TTL_SECONDS, 120);
+      assert.equal(setStringMock.mock.callCount(), 1);
+      const [key, otp, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
+        string,
+        string,
+        number,
+      ];
+      assert.equal(key, `${ENROLLMENT_CHALLENGE_KEY_PREFIX}${phoneNumber}`);
+      assert.equal(key, 'enrollments:challenge:09123456789');
+      assert.equal(typeof otp, 'string');
+      assert.match(otp, /^\d{6}$/);
+      assert.equal(ttlSeconds, 120);
     });
   });
 
   describe('EnrollmentsController', () => {
-    it('returns the generated 6-digit OTP from EnrollmentsService', async () => {
+    it('delegates challenge creation to EnrollmentsService and returns void', async () => {
       // Arrange
+      const setStringMock = mock.fn(async () => undefined);
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [EnrollmentsController],
-        providers: [EnrollmentsService],
+        providers: [
+          EnrollmentsService,
+          {
+            provide: RedisService,
+            useValue: { setString: setStringMock },
+          },
+        ],
       }).compile();
       const controller = moduleRef.get(EnrollmentsController);
 
       // Act
-      const result = controller.requestOtp({ phoneNumber: '09123456789' });
+      const result = await controller.challenge({ phoneNumber: '09123456789' });
 
       // Assert
-      assert.equal(result.phoneNumber, '09123456789');
-      assert.match(result.otp, /^\d{6}$/);
+      assert.equal(result, undefined);
+      assert.equal(setStringMock.mock.callCount(), 1);
+      const [key, otp, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
+        string,
+        string,
+        number,
+      ];
+      assert.equal(key, 'enrollments:challenge:09123456789');
+      assert.match(otp, /^\d{6}$/);
+      assert.equal(ttlSeconds, 120);
     });
   });
 });

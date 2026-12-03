@@ -1,14 +1,20 @@
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { RequestMethod, VersioningType } from '@nestjs/common';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../app.module';
+import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../common/result/api-result.types';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
-import type { EnrollmentOtpResponse } from './enrollments.service';
+
+interface StoredRedisEntry {
+  value: string;
+  ttlSeconds?: number;
+}
 
 function createMockConfigService(): {
   get: <K extends keyof Env>(key: K) => Env[K];
@@ -35,13 +41,44 @@ function createMockConfigService(): {
   };
 }
 
-async function createEnrollmentsE2eApp(): Promise<NestFastifyApplication> {
+function createInMemoryRedisClient(options: { failOnSet?: Error } = {}) {
+  const store = new Map<string, StoredRedisEntry>();
+  const emitter = new EventEmitter();
+
+  const client = Object.assign(emitter, {
+    status: 'end',
+    options: { keyPrefix: 'bluebank:' },
+    set: mock.fn(async (key: string, value: string, exFlag?: string, ttlSeconds?: number) => {
+      if (options.failOnSet) {
+        throw options.failOnSet;
+      }
+      store.set(key, {
+        value,
+        ...(exFlag === 'EX' && typeof ttlSeconds === 'number' ? { ttlSeconds } : {}),
+      });
+      return 'OK' as const;
+    }),
+    get: mock.fn(async (key: string) => store.get(key)?.value ?? null),
+    quit: mock.fn(async () => 'OK' as const),
+    disconnect: mock.fn(() => undefined),
+  });
+
+  return { client, store };
+}
+
+async function createEnrollmentsE2eApp(
+  redisOptions: { failOnSet?: Error } = {},
+): Promise<{ app: NestFastifyApplication; store: Map<string, StoredRedisEntry> }> {
   const mockConfig = createMockConfigService();
+  const { client, store } = createInMemoryRedisClient(redisOptions);
+
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
   })
     .overrideProvider(AppConfigService)
     .useValue(mockConfig)
+    .overrideProvider(REDIS_CLIENT)
+    .useValue(client)
     .compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
@@ -61,7 +98,7 @@ async function createEnrollmentsE2eApp(): Promise<NestFastifyApplication> {
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
 
-  return app;
+  return { app, store };
 }
 
 describe('Enrollments API (e2e)', () => {
@@ -76,37 +113,45 @@ describe('Enrollments API (e2e)', () => {
     }
   });
 
-  it('POST /api/v1/enrollments/otp generates a 6-digit OTP for a valid Iranian mobile number', async () => {
+  it('POST /api/v1/enrollments/challenge stores OTP in Redis with 2-minute TTL and returns 200 in Result envelope', async () => {
     // Arrange
-    const app = await createEnrollmentsE2eApp();
+    const { app, store } = await createEnrollmentsE2eApp();
     apps.push(app);
 
     // Act
     const response = await app.inject({
       method: 'POST',
-      url: '/api/v1/enrollments/otp',
+      url: '/api/v1/enrollments/challenge',
       payload: { phoneNumber: '+98 912 345 6789' },
     });
 
     // Assert
-    assert.equal(response.statusCode, 201);
-    const body = response.json<ApiSuccessResponse<EnrollmentOtpResponse>>();
+    assert.equal(response.statusCode, 200);
+    const body = response.json<ApiSuccessResponse<null>>();
     assert.equal(body.success, true);
-    assert.equal(body.statusCode, 201);
+    assert.equal(body.statusCode, 200);
+    assert.equal(body.message, 'Enrollment challenge created successfully');
+    assert.equal(body.data, null);
     assert.equal(body.error, null);
-    assert.equal(body.data.phoneNumber, '09123456789');
-    assert.match(body.data.otp, /^\d{6}$/);
+    assert.equal(body.path, '/api/v1/enrollments/challenge');
+    assert.ok(!Number.isNaN(Date.parse(body.timestamp)));
+
+    const stored = store.get('enrollments:challenge:09123456789');
+    assert.ok(stored);
+    assert.equal(typeof stored.value, 'string');
+    assert.match(stored.value, /^\d{6}$/);
+    assert.equal(stored.ttlSeconds, 120);
   });
 
-  it('POST /api/v1/enrollments/otp returns 400 VALIDATION_FAILED for an invalid Iranian mobile number', async () => {
+  it('POST /api/v1/enrollments/challenge returns 400 VALIDATION_FAILED in unified envelope for invalid mobile numbers', async () => {
     // Arrange
-    const app = await createEnrollmentsE2eApp();
+    const { app, store } = await createEnrollmentsE2eApp();
     apps.push(app);
 
     // Act
     const response = await app.inject({
       method: 'POST',
-      url: '/api/v1/enrollments/otp',
+      url: '/api/v1/enrollments/challenge',
       payload: { phoneNumber: '02112345678' },
     });
 
@@ -115,10 +160,60 @@ describe('Enrollments API (e2e)', () => {
     const body = response.json<ApiErrorResponse>();
     assert.equal(body.success, false);
     assert.equal(body.statusCode, 400);
+    assert.equal(body.message, 'Validation failed');
     assert.equal(body.data, null);
     assert.equal(body.error.code, 'VALIDATION_FAILED');
-    assert.equal(body.path, '/api/v1/enrollments/otp');
+    assert.equal(body.path, '/api/v1/enrollments/challenge');
     assert.ok(Array.isArray(body.error.details));
     assert.equal((body.error.details as Array<{ path: string }>)[0].path, 'phoneNumber');
+    assert.equal(store.size, 0);
+  });
+
+  it('POST /api/v1/enrollments/otp is removed and returns 404 NOT_FOUND in unified envelope', async () => {
+    // Arrange
+    const { app } = await createEnrollmentsE2eApp();
+    apps.push(app);
+
+    // Act
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/otp',
+      payload: { phoneNumber: '09123456789' },
+    });
+
+    // Assert
+    assert.equal(response.statusCode, 404);
+    const body = response.json<ApiErrorResponse>();
+    assert.equal(body.success, false);
+    assert.equal(body.statusCode, 404);
+    assert.equal(body.data, null);
+    assert.equal(body.error.code, 'NOT_FOUND');
+    assert.equal(body.path, '/api/v1/enrollments/otp');
+  });
+
+  it('POST /api/v1/enrollments/challenge maps Redis errors to 500 Server error occurred without leaking internals', async () => {
+    // Arrange
+    const { app } = await createEnrollmentsE2eApp({
+      failOnSet: new Error('ECONNREFUSED redis://internal-secret-host:6379'),
+    });
+    apps.push(app);
+
+    // Act
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      payload: { phoneNumber: '09123456789' },
+    });
+
+    // Assert
+    assert.equal(response.statusCode, 500);
+    const body = response.json<ApiErrorResponse>();
+    assert.equal(body.success, false);
+    assert.equal(body.statusCode, 500);
+    assert.equal(body.message, 'Server error occurred');
+    assert.equal(body.data, null);
+    assert.equal(body.error.code, 'INTERNAL_ERROR');
+    assert.equal('details' in body.error, false);
+    assert.equal(response.body.includes('internal-secret-host'), false);
   });
 });

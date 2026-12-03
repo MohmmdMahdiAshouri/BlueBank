@@ -2,7 +2,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { RequestMethod, VersioningType } from '@nestjs/common';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { OpenAPIObject, ResponseObject } from '@nestjs/swagger';
+import type { OpenAPIObject, ResponseObject, SchemaObject } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../app.module';
@@ -77,7 +77,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     }
   });
 
-  it('serves the OpenAPI 3.0 specification with Health and Enrollments routes at GET /openapi.json', async () => {
+  it('serves the OpenAPI 3.0 specification with Health and Enrollments challenge route at GET /openapi.json', async () => {
     // Arrange
     const app = await createDocsE2eApp();
     apps.push(app);
@@ -89,9 +89,12 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.equal(response.statusCode, 200);
     const spec = response.json<OpenAPIObject>();
     const healthGet = spec.paths['/health']?.get;
-    const otpPost = spec.paths['/api/v1/enrollments/otp']?.post;
-    const otp400 = otpPost?.responses['400'] as ResponseObject | undefined;
-    const otp500 = otpPost?.responses['500'] as ResponseObject | undefined;
+    const challengePost = spec.paths['/api/v1/enrollments/challenge']?.post;
+    const challenge200 = challengePost?.responses['200'] as ResponseObject | undefined;
+    const challenge400 = challengePost?.responses['400'] as ResponseObject | undefined;
+    const challenge500 = challengePost?.responses['500'] as ResponseObject | undefined;
+    const challenge200Schema = challenge200?.content?.['application/json']?.schema as
+      SchemaObject | undefined;
 
     assert.equal(spec.info.title, 'BlueBank Core Banking API');
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]);
@@ -99,15 +102,25 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.ok(healthGet?.responses['200']);
     assert.equal(healthGet?.responses['400'], undefined);
     assert.ok(healthGet?.responses['500']);
-    assert.ok(otpPost?.requestBody);
-    assert.ok(otpPost?.responses['201']);
-    assert.deepEqual(otp400?.content?.['application/json']?.schema, {
+    assert.equal(spec.paths['/api/v1/enrollments/otp'], undefined);
+    assert.ok(challengePost?.requestBody);
+    assert.ok(challenge200);
+    assert.deepEqual(challenge200Schema?.required, [
+      'success',
+      'statusCode',
+      'message',
+      'data',
+      'error',
+      'path',
+      'timestamp',
+    ]);
+    assert.deepEqual(challenge400?.content?.['application/json']?.schema, {
       $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE}`,
     });
-    assert.deepEqual(otp500?.content?.['application/json']?.schema, {
+    assert.deepEqual(challenge500?.content?.['application/json']?.schema, {
       $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
     });
-    assert.ok(otp500?.headers?.['x-request-id']);
+    assert.ok(challenge500?.headers?.['x-request-id']);
   });
 
   it('serves the interactive Scalar UI at GET /docs', async () => {
@@ -122,6 +135,6 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.equal(response.statusCode, 200);
     assert.match(String(response.headers['content-type']), /text\/html/);
     assert.ok(response.body.includes('@scalar/api-reference'));
-    assert.ok(response.body.includes('/api/v1/enrollments/otp'));
+    assert.ok(response.body.includes('/api/v1/enrollments/challenge'));
   });
 });
