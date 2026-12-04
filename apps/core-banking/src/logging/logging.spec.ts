@@ -108,6 +108,7 @@ describe('Pino logging configuration', () => {
           REDIS_PASSWORD: undefined,
           REDIS_DB: 0,
           REDIS_KEY_PREFIX: 'bluebank:',
+          ENROLLMENT_CHALLENGE_SECRET: 'bluebank-test-enrollment-challenge-secret-32chars',
         };
         return values[key];
       },

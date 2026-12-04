@@ -57,6 +57,7 @@ describe('env configuration', () => {
       REDIS_PORT: 6379,
       REDIS_DB: 0,
       REDIS_KEY_PREFIX: 'bluebank:',
+      ENROLLMENT_CHALLENGE_SECRET: 'bluebank-dev-enrollment-challenge-secret-change-me',
     });
     assert.equal(parsed.REDIS_PASSWORD, undefined);
     assert.equal(typeof parsed.PORT, 'number');
@@ -80,6 +81,7 @@ describe('env configuration', () => {
       REDIS_PASSWORD: ' super-secret ',
       REDIS_DB: '2',
       REDIS_KEY_PREFIX: ' bb: ',
+      ENROLLMENT_CHALLENGE_SECRET: '  prod-enrollment-secret-key-with-32-plus-chars  ',
     };
 
     // Act
@@ -101,6 +103,7 @@ describe('env configuration', () => {
       REDIS_PASSWORD: 'super-secret',
       REDIS_DB: 2,
       REDIS_KEY_PREFIX: 'bb:',
+      ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
     });
   });
 
@@ -110,6 +113,7 @@ describe('env configuration', () => {
     const validProdOverride = {
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://app.bluebank.local',
+      ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
       LOG_LEVEL: 'debug',
     };
     const invalidLogLevel = { LOG_LEVEL: 'verbose' };
@@ -431,5 +435,38 @@ describe('env configuration', () => {
     assert.match(caughtError.message, /- REDIS_HOST:/);
     assert.match(caughtError.message, /- REDIS_PORT:/);
     assert.match(caughtError.message, /- REDIS_DB:/);
+  });
+
+  it('requires ENROLLMENT_CHALLENGE_SECRET in production and rejects secrets shorter than 32 characters', () => {
+    // Arrange
+    const missingProdSecret = {
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://app.bluebank.local',
+    };
+    const shortDevSecret = {
+      NODE_ENV: 'development',
+      ENROLLMENT_CHALLENGE_SECRET: 'too-short',
+    };
+    let missingProdError: unknown;
+    let shortDevError: unknown;
+
+    // Act
+    try {
+      validateEnv(missingProdSecret);
+    } catch (error) {
+      missingProdError = error;
+    }
+
+    try {
+      validateEnv(shortDevSecret);
+    } catch (error) {
+      shortDevError = error;
+    }
+
+    // Assert
+    assert.ok(missingProdError instanceof Error);
+    assert.match(missingProdError.message, /- ENROLLMENT_CHALLENGE_SECRET:/);
+    assert.ok(shortDevError instanceof Error);
+    assert.match(shortDevError.message, /- ENROLLMENT_CHALLENGE_SECRET:/);
   });
 });
