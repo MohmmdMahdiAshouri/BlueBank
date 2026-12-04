@@ -10,11 +10,14 @@ import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../common/result/api-result.types';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
+import { buildEnrollmentChallengeKey } from './enrollment-challenge.crypto';
 
 interface StoredRedisEntry {
   value: string;
   ttlSeconds?: number;
 }
+
+const TEST_CHALLENGE_SECRET = 'bluebank-test-enrollment-challenge-secret-32chars';
 
 function createMockConfigService(): {
   get: <K extends keyof Env>(key: K) => Env[K];
@@ -34,6 +37,7 @@ function createMockConfigService(): {
     REDIS_PASSWORD: undefined,
     REDIS_DB: 0,
     REDIS_KEY_PREFIX: 'bluebank:',
+    ENROLLMENT_CHALLENGE_SECRET: TEST_CHALLENGE_SECRET,
   };
 
   return {
@@ -113,10 +117,11 @@ describe('Enrollments API (e2e)', () => {
     }
   });
 
-  it('POST /api/v1/enrollments/challenge stores OTP in Redis with 2-minute TTL and returns 200 in Result envelope', async () => {
+  it('POST /api/v1/enrollments/challenge stores HMAC key and Argon2id OTP hash with 2-minute TTL and returns 200', async () => {
     // Arrange
     const { app, store } = await createEnrollmentsE2eApp();
     apps.push(app);
+    const expectedKey = buildEnrollmentChallengeKey('09123456789', TEST_CHALLENGE_SECRET);
 
     // Act
     const response = await app.inject({
@@ -136,10 +141,14 @@ describe('Enrollments API (e2e)', () => {
     assert.equal(body.path, '/api/v1/enrollments/challenge');
     assert.ok(!Number.isNaN(Date.parse(body.timestamp)));
 
-    const stored = store.get('enrollments:challenge:09123456789');
+    assert.equal(store.has('enrollments:challenge:09123456789'), false);
+    const stored = store.get(expectedKey);
     assert.ok(stored);
     assert.equal(typeof stored.value, 'string');
-    assert.match(stored.value, /^\d{6}$/);
+    assert.match(
+      stored.value,
+      /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/,
+    );
     assert.equal(stored.ttlSeconds, 120);
   });
 

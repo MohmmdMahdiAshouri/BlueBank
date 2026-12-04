@@ -1,0 +1,86 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildEnrollmentChallengeKey,
+  ENROLLMENT_CHALLENGE_KEY_PREFIX,
+  hashEnrollmentOtp,
+  verifyEnrollmentOtp,
+} from './enrollment-challenge.crypto';
+
+const TEST_SECRET = 'bluebank-unit-test-enrollment-secret-32chars!';
+const OTHER_SECRET = 'bluebank-other-unit-test-enrollment-secret-32!';
+
+describe('enrollment-challenge.crypto', () => {
+  it('derives deterministic HMAC-SHA256 Redis keys without exposing the phone number', () => {
+    // Arrange
+    const phone = '09123456789';
+    const otherPhone = '09120000000';
+
+    // Act
+    const key1 = buildEnrollmentChallengeKey(phone, TEST_SECRET);
+    const key2 = buildEnrollmentChallengeKey(phone, TEST_SECRET);
+    const otherKey = buildEnrollmentChallengeKey(otherPhone, TEST_SECRET);
+    const rotatedSecretKey = buildEnrollmentChallengeKey(phone, OTHER_SECRET);
+
+    // Assert
+    assert.equal(key1, key2);
+    assert.ok(key1.startsWith(ENROLLMENT_CHALLENGE_KEY_PREFIX));
+    assert.match(key1, /^enrollments:challenge:[0-9a-f]{64}$/);
+    assert.equal(key1.includes(phone), false);
+    assert.equal(key1.includes('9123456789'), false);
+    assert.notEqual(key1, otherKey);
+    assert.notEqual(key1, rotatedSecretKey);
+  });
+
+  it('hashes OTP with Node.js native Argon2id, random salt, pepper, and key association', async () => {
+    // Arrange
+    const phoneKey = buildEnrollmentChallengeKey('09123456789', TEST_SECRET);
+    const otherPhoneKey = buildEnrollmentChallengeKey('09351112233', TEST_SECRET);
+    const otp = '482910';
+
+    // Act
+    const hash1 = await hashEnrollmentOtp(otp, phoneKey, TEST_SECRET);
+    const hash2 = await hashEnrollmentOtp(otp, phoneKey, TEST_SECRET);
+    const validFirst = await verifyEnrollmentOtp(otp, hash1, phoneKey, TEST_SECRET);
+    const validSecond = await verifyEnrollmentOtp(otp, hash2, phoneKey, TEST_SECRET);
+    const wrongOtp = await verifyEnrollmentOtp('111111', hash1, phoneKey, TEST_SECRET);
+    const wrongPhoneKey = await verifyEnrollmentOtp(otp, hash1, otherPhoneKey, TEST_SECRET);
+    const wrongSecret = await verifyEnrollmentOtp(otp, hash1, phoneKey, OTHER_SECRET);
+
+    // Assert
+    assert.match(hash1, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/);
+    assert.notEqual(hash1, hash2);
+    assert.equal(hash1.includes(otp), false);
+    assert.equal(validFirst, true);
+    assert.equal(validSecond, true);
+    assert.equal(wrongOtp, false);
+    assert.equal(wrongPhoneKey, false);
+    assert.equal(wrongSecret, false);
+  });
+
+  it('rejects malformed, tampered, or out-of-bounds Argon2id PHC strings safely', async () => {
+    // Arrange
+    const phoneKey = buildEnrollmentChallengeKey('09123456789', TEST_SECRET);
+    const malformedHashes = [
+      '',
+      '482910',
+      '$argon2i$v=19$m=19456,t=2,p=1$aaaaaaaaaaaaaaaaaaaaaa$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      '$argon2id$v=18$m=19456,t=2,p=1$aaaaaaaaaaaaaaaaaaaaaa$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      '$argon2id$v=19$m=999999999,t=2,p=1$aaaaaaaaaaaaaaaaaaaaaa$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      '$argon2id$v=19$m=19456,t=2,p=1$short$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      '$argon2id$v=19$m=19456,t=2,p=1$invalid!base64$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    ];
+
+    // Act
+    const results = await Promise.all(
+      malformedHashes.map((candidate) =>
+        verifyEnrollmentOtp('482910', candidate, phoneKey, TEST_SECRET),
+      ),
+    );
+
+    // Assert
+    for (const result of results) {
+      assert.equal(result, false);
+    }
+  });
+});

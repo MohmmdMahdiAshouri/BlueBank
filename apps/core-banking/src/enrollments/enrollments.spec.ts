@@ -2,13 +2,19 @@ import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { RedisService } from '../common/redis/redis.service';
+import { AppConfigService } from '../config/app-config.service';
+import { buildEnrollmentChallengeKey } from './enrollment-challenge.crypto';
 import { EnrollmentsController } from './enrollments.controller';
 import { enrollmentChallengeSchema } from './enrollments.schema';
-import {
-  ENROLLMENT_CHALLENGE_KEY_PREFIX,
-  ENROLLMENT_CHALLENGE_TTL_SECONDS,
-  EnrollmentsService,
-} from './enrollments.service';
+import { ENROLLMENT_CHALLENGE_TTL_SECONDS, EnrollmentsService } from './enrollments.service';
+
+const TEST_SECRET = 'bluebank-test-enrollment-challenge-secret-32chars';
+
+function createMockAppConfigService(): Pick<AppConfigService, 'get'> {
+  return {
+    get: (() => TEST_SECRET) as AppConfigService['get'],
+  };
+}
 
 describe('EnrollmentsModule unit tests', () => {
   describe('enrollmentChallengeSchema', () => {
@@ -74,13 +80,16 @@ describe('EnrollmentsModule unit tests', () => {
   });
 
   describe('EnrollmentsService', () => {
-    it('stores a 6-digit OTP string in Redis with a unique key and 2-minute (120s) TTL', async () => {
+    it('stores an Argon2id-hashed OTP under an HMAC-hashed phone key in Redis with 2-minute TTL', async () => {
       // Arrange
       const setStringMock = mock.fn(async () => undefined);
       const mockRedisService = {
         setString: setStringMock,
       } as unknown as RedisService;
-      const service = new EnrollmentsService(mockRedisService);
+      const service = new EnrollmentsService(
+        mockRedisService,
+        createMockAppConfigService() as AppConfigService,
+      );
       const phoneNumber = '09123456789';
 
       // Act
@@ -89,15 +98,15 @@ describe('EnrollmentsModule unit tests', () => {
       // Assert
       assert.equal(ENROLLMENT_CHALLENGE_TTL_SECONDS, 120);
       assert.equal(setStringMock.mock.callCount(), 1);
-      const [key, otp, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
+      const [key, otpHash, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
         string,
         string,
         number,
       ];
-      assert.equal(key, `${ENROLLMENT_CHALLENGE_KEY_PREFIX}${phoneNumber}`);
-      assert.equal(key, 'enrollments:challenge:09123456789');
-      assert.equal(typeof otp, 'string');
-      assert.match(otp, /^\d{6}$/);
+      assert.equal(key, buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET));
+      assert.equal(key.includes(phoneNumber), false);
+      assert.match(key, /^enrollments:challenge:[0-9a-f]{64}$/);
+      assert.match(otpHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/);
       assert.equal(ttlSeconds, 120);
     });
   });
@@ -114,6 +123,10 @@ describe('EnrollmentsModule unit tests', () => {
             provide: RedisService,
             useValue: { setString: setStringMock },
           },
+          {
+            provide: AppConfigService,
+            useValue: createMockAppConfigService(),
+          },
         ],
       }).compile();
       const controller = moduleRef.get(EnrollmentsController);
@@ -124,13 +137,13 @@ describe('EnrollmentsModule unit tests', () => {
       // Assert
       assert.equal(result, undefined);
       assert.equal(setStringMock.mock.callCount(), 1);
-      const [key, otp, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
+      const [key, otpHash, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
         string,
         string,
         number,
       ];
-      assert.equal(key, 'enrollments:challenge:09123456789');
-      assert.match(otp, /^\d{6}$/);
+      assert.equal(key, buildEnrollmentChallengeKey('09123456789', TEST_SECRET));
+      assert.match(otpHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
       assert.equal(ttlSeconds, 120);
     });
   });

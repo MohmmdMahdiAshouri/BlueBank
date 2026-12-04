@@ -77,6 +77,9 @@ export const logLevelSchema = z.enum([
 
 export type LogLevel = z.infer<typeof logLevelSchema>;
 
+const DEV_DEFAULT_ENROLLMENT_CHALLENGE_SECRET =
+  'bluebank-dev-enrollment-challenge-secret-change-me';
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'production']).default('development'),
@@ -97,6 +100,7 @@ export const envSchema = z
     REDIS_PASSWORD: optionalStringEnvSchema,
     REDIS_DB: z.coerce.number().int().min(0).default(0),
     REDIS_KEY_PREFIX: z.string().trim().default('bluebank:'),
+    ENROLLMENT_CHALLENGE_SECRET: optionalStringEnvSchema,
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && data.CORS_ORIGINS.length === 0) {
@@ -107,10 +111,29 @@ export const envSchema = z
           'CORS_ORIGINS is required in production and must include at least one allowed origin',
       });
     }
+
+    if (data.ENROLLMENT_CHALLENGE_SECRET !== undefined) {
+      if (data.ENROLLMENT_CHALLENGE_SECRET.length < 32) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['ENROLLMENT_CHALLENGE_SECRET'],
+          message: 'ENROLLMENT_CHALLENGE_SECRET must be at least 32 characters long',
+        });
+      }
+    } else if (data.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ENROLLMENT_CHALLENGE_SECRET'],
+        message:
+          'ENROLLMENT_CHALLENGE_SECRET is required in production and must be at least 32 characters long',
+      });
+    }
   })
   .transform((data) => ({
     ...data,
     LOG_LEVEL: data.LOG_LEVEL ?? (data.NODE_ENV === 'development' ? 'debug' : 'info'),
+    ENROLLMENT_CHALLENGE_SECRET:
+      data.ENROLLMENT_CHALLENGE_SECRET ?? DEV_DEFAULT_ENROLLMENT_CHALLENGE_SECRET,
   }));
 
 export type Env = z.infer<typeof envSchema>;
