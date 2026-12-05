@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const IRANIAN_MOBILE_REGEX = /^(?:0|(?:\+|00)?98)(9\d{9})$/;
 
-function toAsciiDigits(value: string): string {
+export function toAsciiDigits(value: string): string {
   return value
     .replace(/[\u06F0-\u06F9]/g, (char) => String(char.charCodeAt(0) - 0x06f0))
     .replace(/[\u0660-\u0669]/g, (char) => String(char.charCodeAt(0) - 0x0660));

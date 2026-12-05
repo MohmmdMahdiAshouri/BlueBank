@@ -3,6 +3,12 @@ import Redis from 'ioredis';
 import { InjectRedis } from './redis.constants';
 
 const SCAN_BATCH_SIZE = 100;
+const COMPARE_AND_UNLINK_SCRIPT = `
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('UNLINK', KEYS[1])
+end
+return 0
+`;
 
 function assertPositiveIntegerTtl(ttlSeconds: number): void {
   if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
@@ -124,5 +130,14 @@ export class RedisService {
     assertPositiveIntegerTtl(ttlSeconds);
     const result = await this.client.set(key, value, 'EX', ttlSeconds, 'NX');
     return result === 'OK';
+  }
+
+  async unlinkIfEquals(key: string, expectedValue: string): Promise<boolean> {
+    if (typeof expectedValue !== 'string') {
+      throw new TypeError(`Expected value for Redis key "${key}" must be a string`);
+    }
+
+    const result = await this.client.eval(COMPARE_AND_UNLINK_SCRIPT, 1, key, expectedValue);
+    return Number(result) === 1;
   }
 }

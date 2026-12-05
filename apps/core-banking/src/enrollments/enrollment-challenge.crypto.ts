@@ -57,6 +57,8 @@ export function buildEnrollmentChallengeKey(phoneNumber: string, secret: string)
   return `${ENROLLMENT_CHALLENGE_KEY_PREFIX}${digest}`;
 }
 
+export const DUMMY_ENROLLMENT_OTP_HASH = `$argon2id$v=${ARGON2_VERSION}$m=${ARGON2_DEFAULT_MEMORY_KIB},t=${ARGON2_DEFAULT_PASSES},p=${ARGON2_DEFAULT_PARALLELISM}$${encodeUnpaddedBase64(Buffer.alloc(ARGON2_SALT_LENGTH))}$${encodeUnpaddedBase64(Buffer.alloc(ARGON2_DEFAULT_TAG_LENGTH))}`;
+
 export async function hashEnrollmentOtp(
   otp: string,
   challengeKey: string,

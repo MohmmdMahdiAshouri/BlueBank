@@ -96,6 +96,11 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     const challenge500 = challengePost?.responses['500'] as ResponseObject | undefined;
     const challenge200Schema = challenge200?.content?.['application/json']?.schema as
       SchemaObject | undefined;
+    const verifyPost = spec.paths['/api/v1/enrollments/verify']?.post;
+    const verify200 = verifyPost?.responses['200'] as ResponseObject | undefined;
+    const verify400 = verifyPost?.responses['400'] as ResponseObject | undefined;
+    const verify422 = verifyPost?.responses['422'] as ResponseObject | undefined;
+    const verify500 = verifyPost?.responses['500'] as ResponseObject | undefined;
 
     assert.equal(spec.info.title, 'BlueBank Core Banking API');
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]);
@@ -122,6 +127,18 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
       $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
     });
     assert.ok(challenge500?.headers?.['x-request-id']);
+    assert.ok(verifyPost?.requestBody);
+    assert.ok(verify200);
+    assert.deepEqual(verify400?.content?.['application/json']?.schema, {
+      $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE}`,
+    });
+    assert.deepEqual(verify422?.content?.['application/json']?.schema, {
+      $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
+    });
+    assert.deepEqual(verify500?.content?.['application/json']?.schema, {
+      $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
+    });
+    assert.ok(verify422?.headers?.['x-request-id']);
   });
 
   it('serves the interactive Scalar UI at GET /docs', async () => {
@@ -137,5 +154,6 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.match(String(response.headers['content-type']), /text\/html/);
     assert.ok(response.body.includes('@scalar/api-reference'));
     assert.ok(response.body.includes('/api/v1/enrollments/challenge'));
+    assert.ok(response.body.includes('/api/v1/enrollments/verify'));
   });
 });

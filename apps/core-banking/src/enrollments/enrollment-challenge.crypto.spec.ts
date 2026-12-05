@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildEnrollmentChallengeKey,
+  DUMMY_ENROLLMENT_OTP_HASH,
   ENROLLMENT_CHALLENGE_KEY_PREFIX,
   hashEnrollmentOtp,
   verifyEnrollmentOtp,
@@ -82,5 +83,25 @@ describe('enrollment-challenge.crypto', () => {
     for (const result of results) {
       assert.equal(result, false);
     }
+  });
+
+  it('provides a valid dummy Argon2id PHC hash for constant-time missing-challenge checks', async () => {
+    // Arrange
+    const phoneKey = buildEnrollmentChallengeKey('09123456789', TEST_SECRET);
+
+    // Act
+    const verified = await verifyEnrollmentOtp(
+      '482910',
+      DUMMY_ENROLLMENT_OTP_HASH,
+      phoneKey,
+      TEST_SECRET,
+    );
+
+    // Assert
+    assert.match(
+      DUMMY_ENROLLMENT_OTP_HASH,
+      /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/,
+    );
+    assert.equal(verified, false);
   });
 });

@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ApiEndpoint } from '../docs/api-endpoint.decorator';
 import { type EnrollmentChallengeDto, enrollmentChallengeSchema } from './enrollments.schema';
+import { type EnrollmentVerifyDto, enrollmentVerifySchema } from './enrollment-verify.schema';
 import { EnrollmentsService } from './enrollments.service';
 
 @ApiTags('Enrollments')
@@ -27,5 +28,30 @@ export class EnrollmentsController {
     @Body(new ZodValidationPipe(enrollmentChallengeSchema)) body: EnrollmentChallengeDto,
   ): Promise<void> {
     await this.enrollmentsService.createChallenge(body.phoneNumber);
+  }
+
+  @Post('verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiEndpoint({
+    summary: 'Verify enrollment OTP challenge',
+    description:
+      'Validates an Iranian mobile phone number and 6-digit OTP code against the active Redis challenge, consumes it on success, and returns a uniform error if missing, expired, or invalid.',
+    body: enrollmentVerifySchema,
+    response: {
+      status: HttpStatus.OK,
+      description: 'Enrollment challenge verified successfully',
+      message: 'Enrollment challenge verified successfully',
+    },
+    errors: [
+      {
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        description: 'Invalid or expired OTP code',
+      },
+    ],
+  })
+  async verify(
+    @Body(new ZodValidationPipe(enrollmentVerifySchema)) body: EnrollmentVerifyDto,
+  ): Promise<void> {
+    await this.enrollmentsService.verifyChallenge(body.phoneNumber, body.otp);
   }
 }
