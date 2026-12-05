@@ -28,6 +28,7 @@ interface MockRedisClient extends EventEmitter {
   del: ReturnType<typeof mock.fn<(...keys: string[]) => Promise<number>>>;
   unlink: ReturnType<typeof mock.fn<(...keys: string[]) => Promise<number>>>;
   exists: ReturnType<typeof mock.fn<(key: string) => Promise<number>>>;
+  eval: ReturnType<typeof mock.fn<(...args: unknown[]) => Promise<unknown>>>;
   scanStream: ReturnType<typeof mock.fn<(options?: ScanStreamOptions) => Readable>>;
   pipeline: ReturnType<typeof mock.fn<() => MockRedisPipeline>>;
   quit: ReturnType<typeof mock.fn<() => Promise<'OK'>>>;
@@ -69,6 +70,7 @@ function createMockRedisClient(
     del: mock.fn(async () => 0),
     unlink: mock.fn(async () => 0),
     exists: mock.fn(async () => 0),
+    eval: mock.fn(async () => 0),
     scanStream: mock.fn(() => Readable.from([])),
     pipeline: mock.fn(() => createMockRedisPipeline()),
     quit: mock.fn(async () => {
@@ -578,6 +580,43 @@ describe('RedisModule and RedisService', () => {
       assert.ok(caughtError instanceof Error);
       assert.equal(caughtError.message, 'SCAN stream aborted');
       assert.equal(mockClient.pipeline.mock.callCount(), 0);
+    });
+
+    it('atomically checks and unlinks a key via Lua script in unlinkIfEquals', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      mockClient.eval.mock.mockImplementation(
+        async (_script: unknown, _numKeys: unknown, key: unknown, expected: unknown) =>
+          key === 'enrollments:challenge:abc' && expected === 'hash-1' ? 1 : 0,
+      );
+
+      // Act
+      const matched = await service.unlinkIfEquals('enrollments:challenge:abc', 'hash-1');
+      const mismatched = await service.unlinkIfEquals('enrollments:challenge:abc', 'hash-2');
+      let nonStringError: unknown;
+      try {
+        await service.unlinkIfEquals('enrollments:challenge:abc', 123 as unknown as string);
+      } catch (error) {
+        nonStringError = error;
+      }
+
+      // Assert
+      assert.equal(matched, true);
+      assert.equal(mismatched, false);
+      assert.ok(nonStringError instanceof TypeError);
+      assert.equal(mockClient.eval.mock.callCount(), 2);
+      const [script, numKeys, keyArg, expectedArg] = mockClient.eval.mock.calls[0].arguments as [
+        string,
+        number,
+        string,
+        string,
+      ];
+      assert.match(script, /redis\.call\('GET', KEYS\[1\]\) == ARGV\[1\]/);
+      assert.match(script, /redis\.call\('UNLINK', KEYS\[1\]\)/);
+      assert.equal(numKeys, 1);
+      assert.equal(keyArg, 'enrollments:challenge:abc');
+      assert.equal(expectedArg, 'hash-1');
     });
   });
 });
