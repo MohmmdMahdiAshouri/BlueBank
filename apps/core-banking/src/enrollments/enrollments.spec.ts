@@ -1,18 +1,30 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { AppException } from '../common/exceptions/app.exception';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
-import { buildEnrollmentChallengeKey } from './enrollment-challenge.crypto';
+import type { Env } from '../config/env.config';
+import { buildEnrollmentChallengeKey, hashEnrollmentOtp } from './enrollment-challenge.crypto';
+import { enrollmentVerifySchema } from './enrollment-verify.schema';
 import { EnrollmentsController } from './enrollments.controller';
 import { enrollmentChallengeSchema } from './enrollments.schema';
 import { ENROLLMENT_CHALLENGE_TTL_SECONDS, EnrollmentsService } from './enrollments.service';
 
 const TEST_SECRET = 'bluebank-test-enrollment-challenge-secret-32chars';
 
-function createMockAppConfigService(): Pick<AppConfigService, 'get'> {
+function createMockAppConfigService(
+  nodeEnv: Env['NODE_ENV'] = 'development',
+): Pick<AppConfigService, 'get'> {
   return {
-    get: (() => TEST_SECRET) as AppConfigService['get'],
+    get: (<K extends keyof Env>(key: K): Env[K] => {
+      if (key === 'NODE_ENV') {
+        return nodeEnv as Env[K];
+      }
+
+      return TEST_SECRET as Env[K];
+    }) as AppConfigService['get'],
   };
 }
 
@@ -79,25 +91,89 @@ describe('EnrollmentsModule unit tests', () => {
     });
   });
 
-  describe('EnrollmentsService', () => {
-    it('stores an Argon2id-hashed OTP under an HMAC-hashed phone key in Redis with 2-minute TTL', async () => {
+  describe('enrollmentVerifySchema', () => {
+    it('accepts and normalizes valid Iranian mobile numbers and 6-digit ASCII, Persian, and Arabic OTPs', () => {
       // Arrange
+      const inputs = [
+        { phoneNumber: '09123456789', otp: '482910' },
+        { phoneNumber: '+98 912-345-6789', otp: '  004219  ' },
+        { phoneNumber: '۰۹۱۲۳۴۵۶۷۸۹', otp: '۴۸۲۹۱۰' },
+        { phoneNumber: '٠٩٣٥١٢٣٤٥٦٧', otp: '١٢٣٤٥٦' },
+      ];
+
+      // Act
+      const results = inputs.map((payload) => enrollmentVerifySchema.safeParse(payload));
+
+      // Assert
+      assert.equal(results[0].success, true);
+      if (results[0].success) {
+        assert.deepEqual(results[0].data, { phoneNumber: '09123456789', otp: '482910' });
+      }
+      assert.equal(results[1].success, true);
+      if (results[1].success) {
+        assert.deepEqual(results[1].data, { phoneNumber: '09123456789', otp: '004219' });
+      }
+      assert.equal(results[2].success, true);
+      if (results[2].success) {
+        assert.deepEqual(results[2].data, { phoneNumber: '09123456789', otp: '482910' });
+      }
+      assert.equal(results[3].success, true);
+      if (results[3].success) {
+        assert.deepEqual(results[3].data, { phoneNumber: '09351234567', otp: '123456' });
+      }
+    });
+
+    it('rejects missing, non-string, wrong-length, or non-numeric OTPs and invalid mobile numbers', () => {
+      // Arrange
+      const invalidPayloads: unknown[] = [
+        {},
+        { phoneNumber: '09123456789' },
+        { otp: '482910' },
+        { phoneNumber: '09123456789', otp: '' },
+        { phoneNumber: '09123456789', otp: '12345' },
+        { phoneNumber: '09123456789', otp: '1234567' },
+        { phoneNumber: '09123456789', otp: '12ab56' },
+        { phoneNumber: '09123456789', otp: '123 456' },
+        { phoneNumber: '09123456789', otp: 482910 },
+        { phoneNumber: '02112345678', otp: '482910' },
+      ];
+
+      // Act
+      const results = invalidPayloads.map((payload) => enrollmentVerifySchema.safeParse(payload));
+
+      // Assert
+      for (const result of results) {
+        assert.equal(result.success, false);
+      }
+    });
+  });
+
+  describe('EnrollmentsService', () => {
+    it('stores an Argon2id-hashed OTP under an HMAC-hashed phone key in Redis with 2-minute TTL and logs OTP only in development', async (t) => {
+      // Arrange
+      const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
+      t.after(() => debugLogMock.mock.restore());
       const setStringMock = mock.fn(async () => undefined);
       const mockRedisService = {
         setString: setStringMock,
       } as unknown as RedisService;
-      const service = new EnrollmentsService(
+      const devService = new EnrollmentsService(
         mockRedisService,
-        createMockAppConfigService() as AppConfigService,
+        createMockAppConfigService('development') as AppConfigService,
+      );
+      const prodService = new EnrollmentsService(
+        mockRedisService,
+        createMockAppConfigService('production') as AppConfigService,
       );
       const phoneNumber = '09123456789';
 
       // Act
-      await service.createChallenge(phoneNumber);
+      await devService.createChallenge(phoneNumber);
+      await prodService.createChallenge(phoneNumber);
 
       // Assert
       assert.equal(ENROLLMENT_CHALLENGE_TTL_SECONDS, 120);
-      assert.equal(setStringMock.mock.callCount(), 1);
+      assert.equal(setStringMock.mock.callCount(), 2);
       const [key, otpHash, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
         string,
         string,
@@ -108,12 +184,105 @@ describe('EnrollmentsModule unit tests', () => {
       assert.match(key, /^enrollments:challenge:[0-9a-f]{64}$/);
       assert.match(otpHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/);
       assert.equal(ttlSeconds, 120);
+      assert.equal(debugLogMock.mock.callCount(), 1);
+      assert.match(String(debugLogMock.mock.calls[0].arguments[0]), /09123456789: \d{6}$/);
+    });
+
+    it('verifies a matching OTP and atomically unlinks the Redis challenge key via unlinkIfEquals on success', async () => {
+      // Arrange
+      const phoneNumber = '09123456789';
+      const otp = '482910';
+      const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
+      const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
+      const getStringMock = mock.fn<(redisKey: string) => Promise<string | null>>(
+        async () => otpHash,
+      );
+      const unlinkIfEqualsMock = mock.fn<
+        (redisKey: string, expectedValue: string) => Promise<boolean>
+      >(async () => true);
+      const service = new EnrollmentsService(
+        { getString: getStringMock, unlinkIfEquals: unlinkIfEqualsMock } as unknown as RedisService,
+        createMockAppConfigService() as AppConfigService,
+      );
+
+      // Act
+      await service.verifyChallenge(phoneNumber, otp);
+
+      // Assert
+      assert.equal(getStringMock.mock.callCount(), 1);
+      assert.equal(getStringMock.mock.calls[0].arguments[0], key);
+      assert.equal(unlinkIfEqualsMock.mock.callCount(), 1);
+      assert.deepEqual(unlinkIfEqualsMock.mock.calls[0].arguments, [key, otpHash]);
+    });
+
+    it('throws uniform Persian AppException without details when challenge is missing, OTP mismatches, hash is corrupted, or already consumed', async () => {
+      // Arrange
+      const phoneNumber = '09123456789';
+      const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
+      const validHash = await hashEnrollmentOtp('482910', key, TEST_SECRET);
+      const scenarios = [
+        { storedHash: null, submittedOtp: '482910', unlinkReturn: false, expectUnlinkCall: false },
+        {
+          storedHash: validHash,
+          submittedOtp: '999999',
+          unlinkReturn: false,
+          expectUnlinkCall: false,
+        },
+        {
+          storedHash: 'corrupted-hash',
+          submittedOtp: '482910',
+          unlinkReturn: false,
+          expectUnlinkCall: false,
+        },
+        {
+          storedHash: validHash,
+          submittedOtp: '482910',
+          unlinkReturn: false,
+          expectUnlinkCall: true,
+        },
+      ];
+      const capturedErrors: unknown[] = [];
+      const unlinkCallCounts: number[] = [];
+
+      // Act
+      for (const scenario of scenarios) {
+        const getStringMock = mock.fn(async () => scenario.storedHash);
+        const unlinkIfEqualsMock = mock.fn(async () => scenario.unlinkReturn);
+        const service = new EnrollmentsService(
+          {
+            getString: getStringMock,
+            unlinkIfEquals: unlinkIfEqualsMock,
+          } as unknown as RedisService,
+          createMockAppConfigService() as AppConfigService,
+        );
+
+        try {
+          await service.verifyChallenge(phoneNumber, scenario.submittedOtp);
+          assert.fail('Expected verifyChallenge to throw AppException');
+        } catch (error) {
+          capturedErrors.push(error);
+          unlinkCallCounts.push(unlinkIfEqualsMock.mock.callCount());
+        }
+      }
+
+      // Assert
+      for (let i = 0; i < scenarios.length; i += 1) {
+        const error = capturedErrors[i];
+        assert.ok(error instanceof AppException);
+        assert.equal(error.code, 'INVALID_OR_EXPIRED_OTP');
+        assert.equal(error.getStatus(), HttpStatus.UNPROCESSABLE_ENTITY);
+        assert.equal(error.message, 'کد وارد شده صحیح نیست یا منقضی شده است');
+        assert.equal(error.details, undefined);
+        assert.equal(unlinkCallCounts[i], scenarios[i].expectUnlinkCall ? 1 : 0);
+      }
     });
   });
 
   describe('EnrollmentsController', () => {
-    it('delegates challenge creation to EnrollmentsService and returns void', async () => {
+    it('delegates challenge creation to EnrollmentsService and returns void', async (t) => {
       // Arrange
+      const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
+      t.after(() => debugLogMock.mock.restore());
       const setStringMock = mock.fn(async () => undefined);
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [EnrollmentsController],
@@ -145,6 +314,44 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(key, buildEnrollmentChallengeKey('09123456789', TEST_SECRET));
       assert.match(otpHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
       assert.equal(ttlSeconds, 120);
+    });
+
+    it('delegates challenge verification to EnrollmentsService and returns void', async () => {
+      // Arrange
+      const phoneNumber = '09123456789';
+      const otp = '482910';
+      const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
+      const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
+      const getStringMock = mock.fn<(redisKey: string) => Promise<string | null>>(
+        async () => otpHash,
+      );
+      const unlinkIfEqualsMock = mock.fn<
+        (redisKey: string, expectedValue: string) => Promise<boolean>
+      >(async () => true);
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        controllers: [EnrollmentsController],
+        providers: [
+          EnrollmentsService,
+          {
+            provide: RedisService,
+            useValue: { getString: getStringMock, unlinkIfEquals: unlinkIfEqualsMock },
+          },
+          {
+            provide: AppConfigService,
+            useValue: createMockAppConfigService(),
+          },
+        ],
+      }).compile();
+      const controller = moduleRef.get(EnrollmentsController);
+
+      // Act
+      const result = await controller.verify({ phoneNumber, otp });
+
+      // Assert
+      assert.equal(result, undefined);
+      assert.equal(getStringMock.mock.callCount(), 1);
+      assert.equal(unlinkIfEqualsMock.mock.callCount(), 1);
+      assert.deepEqual(unlinkIfEqualsMock.mock.calls[0].arguments, [key, otpHash]);
     });
   });
 });
