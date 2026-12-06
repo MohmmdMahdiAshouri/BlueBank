@@ -1,7 +1,7 @@
 import { afterEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { RequestMethod, VersioningType } from '@nestjs/common';
+import { Logger as NestLogger, RequestMethod, VersioningType } from '@nestjs/common';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
@@ -10,7 +10,11 @@ import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../common/result/api-result.types';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
-import { buildEnrollmentChallengeKey, hashEnrollmentOtp } from './enrollment-challenge.crypto';
+import {
+  buildEnrollmentChallengeCooldownKey,
+  buildEnrollmentChallengeKey,
+  hashEnrollmentOtp,
+} from './enrollment-challenge.crypto';
 
 interface StoredRedisEntry {
   value: string;
@@ -45,25 +49,40 @@ function createMockConfigService(): {
   };
 }
 
-function createInMemoryRedisClient(
-  options: { failOnSet?: Error; failOnGet?: Error; failOnUnlink?: Error } = {},
-) {
+interface InMemoryRedisOptions {
+  failOnSet?: Error;
+  failOnSetCallNumber?: { callNumber: number; error: Error };
+  failOnGet?: Error;
+  failOnUnlink?: Error;
+}
+
+function createInMemoryRedisClient(options: InMemoryRedisOptions = {}) {
   const store = new Map<string, StoredRedisEntry>();
   const emitter = new EventEmitter();
+  let setCallCount = 0;
 
   const client = Object.assign(emitter, {
     status: 'end',
     options: { keyPrefix: 'bluebank:' },
-    set: mock.fn(async (key: string, value: string, exFlag?: string, ttlSeconds?: number) => {
-      if (options.failOnSet) {
-        throw options.failOnSet;
-      }
-      store.set(key, {
-        value,
-        ...(exFlag === 'EX' && typeof ttlSeconds === 'number' ? { ttlSeconds } : {}),
-      });
-      return 'OK' as const;
-    }),
+    set: mock.fn(
+      async (key: string, value: string, exFlag?: string, ttlSeconds?: number, nxFlag?: string) => {
+        setCallCount += 1;
+        if (options.failOnSet) {
+          throw options.failOnSet;
+        }
+        if (options.failOnSetCallNumber?.callNumber === setCallCount) {
+          throw options.failOnSetCallNumber.error;
+        }
+        if (nxFlag === 'NX' && store.has(key)) {
+          return null;
+        }
+        store.set(key, {
+          value,
+          ...(exFlag === 'EX' && typeof ttlSeconds === 'number' ? { ttlSeconds } : {}),
+        });
+        return 'OK' as const;
+      },
+    ),
     get: mock.fn(async (key: string) => {
       if (options.failOnGet) {
         throw options.failOnGet;
@@ -104,7 +123,7 @@ function createInMemoryRedisClient(
 }
 
 async function createEnrollmentsE2eApp(
-  redisOptions: { failOnSet?: Error; failOnGet?: Error; failOnUnlink?: Error } = {},
+  redisOptions: InMemoryRedisOptions = {},
 ): Promise<{ app: NestFastifyApplication; store: Map<string, StoredRedisEntry> }> {
   const mockConfig = createMockConfigService();
   const { client, store } = createInMemoryRedisClient(redisOptions);
@@ -155,6 +174,10 @@ describe('Enrollments API (e2e)', () => {
     const { app, store } = await createEnrollmentsE2eApp();
     apps.push(app);
     const expectedKey = buildEnrollmentChallengeKey('09123456789', TEST_CHALLENGE_SECRET);
+    const expectedCooldownKey = buildEnrollmentChallengeCooldownKey(
+      '09123456789',
+      TEST_CHALLENGE_SECRET,
+    );
 
     // Act
     const response = await app.inject({
@@ -175,6 +198,8 @@ describe('Enrollments API (e2e)', () => {
     assert.ok(!Number.isNaN(Date.parse(body.timestamp)));
 
     assert.equal(store.has('enrollments:challenge:09123456789'), false);
+    const storedCooldown = store.get(expectedCooldownKey);
+    assert.deepEqual(storedCooldown, { value: '1', ttlSeconds: 60 });
     const stored = store.get(expectedKey);
     assert.ok(stored);
     assert.equal(typeof stored.value, 'string');
@@ -211,6 +236,81 @@ describe('Enrollments API (e2e)', () => {
     assert.equal(store.size, 0);
   });
 
+  it('POST /api/v1/enrollments/challenge enforces Redis NX cooldown lock to reject concurrent/duplicate requests with 429 and allows resend only after cooldown expires', async (t) => {
+    // Arrange
+    const debugLogMock = mock.method(NestLogger.prototype, 'debug', () => undefined);
+    t.after(() => debugLogMock.mock.restore());
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const key = buildEnrollmentChallengeKey('09123456789', TEST_CHALLENGE_SECRET);
+    const cooldownKey = buildEnrollmentChallengeCooldownKey('09123456789', TEST_CHALLENGE_SECRET);
+
+    // Act
+    const [concurrentA, concurrentB] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/challenge',
+        payload: { phoneNumber: '09123456789' },
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/challenge',
+        payload: { phoneNumber: '+98 912-345-6789' },
+      }),
+    ]);
+    const storedAfterRace = store.get(key)?.value;
+    const sequentialDuplicateRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      payload: { phoneNumber: '۰۹۱۲۳۴۵۶۷۸۹' },
+    });
+    const storedAfterDuplicate = store.get(key)?.value;
+    const issuedOtpMatch = String(debugLogMock.mock.calls[0]?.arguments[0] ?? '').match(/(\d{6})$/);
+    const issuedOtp = issuedOtpMatch?.[1] ?? '';
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: '09123456789', otp: issuedOtp },
+    });
+    const immediatePostVerifyChallengeRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      payload: { phoneNumber: '09123456789' },
+    });
+    // Simulate cooldown expiry (60s elapsed)
+    store.delete(cooldownKey);
+    const postCooldownChallengeRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      payload: { phoneNumber: '09123456789' },
+    });
+    const storedAfterCooldown = store.get(key)?.value;
+
+    // Assert
+    const statuses = [concurrentA.statusCode, concurrentB.statusCode].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 429]);
+    const rejectedConcurrent = concurrentA.statusCode === 429 ? concurrentA : concurrentB;
+    const rejectedConcurrentBody = rejectedConcurrent.json<ApiErrorResponse>();
+    assert.equal(rejectedConcurrentBody.success, false);
+    assert.equal(rejectedConcurrentBody.statusCode, 429);
+    assert.equal(rejectedConcurrentBody.error.code, 'CHALLENGE_COOLDOWN_ACTIVE');
+    assert.equal(
+      rejectedConcurrentBody.message,
+      'کد تایید اخیراً برای این شماره ارسال شده است؛ لطفاً کمی بعد دوباره تلاش کنید',
+    );
+    assert.equal('details' in rejectedConcurrentBody.error, false);
+
+    assert.equal(sequentialDuplicateRes.statusCode, 429);
+    assert.ok(storedAfterRace);
+    assert.equal(storedAfterDuplicate, storedAfterRace);
+    assert.equal(verifyRes.statusCode, 200);
+    assert.equal(immediatePostVerifyChallengeRes.statusCode, 429);
+    assert.equal(postCooldownChallengeRes.statusCode, 200);
+    assert.ok(storedAfterCooldown);
+    assert.notEqual(storedAfterCooldown, storedAfterRace);
+    assert.equal(debugLogMock.mock.callCount(), 2);
+  });
+
   it('POST /api/v1/enrollments/otp is removed and returns 404 NOT_FOUND in unified envelope', async () => {
     // Arrange
     const { app } = await createEnrollmentsE2eApp();
@@ -233,12 +333,18 @@ describe('Enrollments API (e2e)', () => {
     assert.equal(body.path, '/api/v1/enrollments/otp');
   });
 
-  it('POST /api/v1/enrollments/challenge maps Redis errors to 500 Server error occurred without leaking internals', async () => {
+  it('POST /api/v1/enrollments/challenge maps Redis errors to 500 Server error occurred and rolls back cooldown lock on write failure', async () => {
     // Arrange
     const { app } = await createEnrollmentsE2eApp({
       failOnSet: new Error('ECONNREFUSED redis://internal-secret-host:6379'),
     });
-    apps.push(app);
+    const { app: writeFailApp, store: writeFailStore } = await createEnrollmentsE2eApp({
+      failOnSetCallNumber: {
+        callNumber: 2,
+        error: new Error('READONLY redis://internal-write-replica:6379'),
+      },
+    });
+    apps.push(app, writeFailApp);
 
     // Act
     const response = await app.inject({
@@ -246,17 +352,26 @@ describe('Enrollments API (e2e)', () => {
       url: '/api/v1/enrollments/challenge',
       payload: { phoneNumber: '09123456789' },
     });
+    const writeFailResponse = await writeFailApp.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      payload: { phoneNumber: '09123456789' },
+    });
 
     // Assert
-    assert.equal(response.statusCode, 500);
-    const body = response.json<ApiErrorResponse>();
-    assert.equal(body.success, false);
-    assert.equal(body.statusCode, 500);
-    assert.equal(body.message, 'Server error occurred');
-    assert.equal(body.data, null);
-    assert.equal(body.error.code, 'INTERNAL_ERROR');
-    assert.equal('details' in body.error, false);
-    assert.equal(response.body.includes('internal-secret-host'), false);
+    for (const res of [response, writeFailResponse]) {
+      assert.equal(res.statusCode, 500);
+      const body = res.json<ApiErrorResponse>();
+      assert.equal(body.success, false);
+      assert.equal(body.statusCode, 500);
+      assert.equal(body.message, 'Server error occurred');
+      assert.equal(body.data, null);
+      assert.equal(body.error.code, 'INTERNAL_ERROR');
+      assert.equal('details' in body.error, false);
+      assert.equal(res.body.includes('internal-secret-host'), false);
+      assert.equal(res.body.includes('internal-write-replica'), false);
+    }
+    assert.equal(writeFailStore.size, 0);
   });
 
   it('POST /api/v1/enrollments/verify validates normalized phone and OTP, consumes challenge once, and rejects replay', async () => {

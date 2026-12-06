@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildEnrollmentChallengeCooldownKey,
   buildEnrollmentChallengeKey,
   DUMMY_ENROLLMENT_OTP_HASH,
+  ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX,
   ENROLLMENT_CHALLENGE_KEY_PREFIX,
   hashEnrollmentOtp,
   verifyEnrollmentOtp,
@@ -31,6 +33,29 @@ describe('enrollment-challenge.crypto', () => {
     assert.equal(key1.includes('9123456789'), false);
     assert.notEqual(key1, otherKey);
     assert.notEqual(key1, rotatedSecretKey);
+  });
+
+  it('derives domain-separated HMAC-SHA256 cooldown keys distinct from challenge keys', () => {
+    // Arrange
+    const phone = '09123456789';
+
+    // Act
+    const challengeKey = buildEnrollmentChallengeKey(phone, TEST_SECRET);
+    const cooldownKey = buildEnrollmentChallengeCooldownKey(phone, TEST_SECRET);
+    const cooldownKeyAgain = buildEnrollmentChallengeCooldownKey(phone, TEST_SECRET);
+    const rotatedSecretCooldownKey = buildEnrollmentChallengeCooldownKey(phone, OTHER_SECRET);
+
+    // Assert
+    assert.equal(cooldownKey, cooldownKeyAgain);
+    assert.ok(cooldownKey.startsWith(ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX));
+    assert.match(cooldownKey, /^enrollments:challenge:cooldown:[0-9a-f]{64}$/);
+    assert.equal(cooldownKey.includes(phone), false);
+    assert.equal(cooldownKey.includes('9123456789'), false);
+    assert.notEqual(
+      cooldownKey.slice(ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX.length),
+      challengeKey.slice(ENROLLMENT_CHALLENGE_KEY_PREFIX.length),
+    );
+    assert.notEqual(cooldownKey, rotatedSecretCooldownKey);
   });
 
   it('hashes OTP with Node.js native Argon2id, random salt, pepper, and key association', async () => {

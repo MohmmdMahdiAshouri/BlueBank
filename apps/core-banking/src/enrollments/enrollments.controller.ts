@@ -16,13 +16,19 @@ export class EnrollmentsController {
   @ApiEndpoint({
     summary: 'Create enrollment OTP challenge',
     description:
-      'Validates an Iranian mobile phone number, stores a 6-digit OTP challenge in Redis with a 2-minute TTL, and returns 200 OK.',
+      'Validates an Iranian mobile phone number, enforces a 60-second atomic Redis NX cooldown lock before Argon2id hashing, stores a 6-digit OTP challenge in Redis with a 2-minute TTL, and returns 200 OK.',
     body: enrollmentChallengeSchema,
     response: {
       status: HttpStatus.OK,
       description: 'Enrollment challenge created successfully',
       message: 'Enrollment challenge created successfully',
     },
+    errors: [
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Enrollment OTP cooldown is active for this phone number',
+      },
+    ],
   })
   async challenge(
     @Body(new ZodValidationPipe(enrollmentChallengeSchema)) body: EnrollmentChallengeDto,
