@@ -6,11 +6,19 @@ import { AppException } from '../common/exceptions/app.exception';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
-import { buildEnrollmentChallengeKey, hashEnrollmentOtp } from './enrollment-challenge.crypto';
+import {
+  buildEnrollmentChallengeCooldownKey,
+  buildEnrollmentChallengeKey,
+  hashEnrollmentOtp,
+} from './enrollment-challenge.crypto';
 import { enrollmentVerifySchema } from './enrollment-verify.schema';
 import { EnrollmentsController } from './enrollments.controller';
 import { enrollmentChallengeSchema } from './enrollments.schema';
-import { ENROLLMENT_CHALLENGE_TTL_SECONDS, EnrollmentsService } from './enrollments.service';
+import {
+  ENROLLMENT_CHALLENGE_COOLDOWN_TTL_SECONDS,
+  ENROLLMENT_CHALLENGE_TTL_SECONDS,
+  EnrollmentsService,
+} from './enrollments.service';
 
 const TEST_SECRET = 'bluebank-test-enrollment-challenge-secret-32chars';
 
@@ -149,12 +157,20 @@ describe('EnrollmentsModule unit tests', () => {
   });
 
   describe('EnrollmentsService', () => {
-    it('stores an Argon2id-hashed OTP under an HMAC-hashed phone key in Redis with 2-minute TTL and logs OTP only in development', async (t) => {
+    it('acquires an HMAC-hashed NX cooldown lock before hashing OTP with Argon2id and storing challenge for 2 minutes', async (t) => {
       // Arrange
       const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
       t.after(() => debugLogMock.mock.restore());
-      const setStringMock = mock.fn(async () => undefined);
+      const callOrder: string[] = [];
+      const setNxMock = mock.fn(async () => {
+        callOrder.push('setNx');
+        return true;
+      });
+      const setStringMock = mock.fn(async () => {
+        callOrder.push('setString');
+      });
       const mockRedisService = {
+        setNx: setNxMock,
         setString: setStringMock,
       } as unknown as RedisService;
       const devService = new EnrollmentsService(
@@ -172,8 +188,20 @@ describe('EnrollmentsModule unit tests', () => {
       await prodService.createChallenge(phoneNumber);
 
       // Assert
+      assert.equal(ENROLLMENT_CHALLENGE_COOLDOWN_TTL_SECONDS, 60);
       assert.equal(ENROLLMENT_CHALLENGE_TTL_SECONDS, 120);
+      assert.deepEqual(callOrder, ['setNx', 'setString', 'setNx', 'setString']);
+      assert.equal(setNxMock.mock.callCount(), 2);
       assert.equal(setStringMock.mock.callCount(), 2);
+
+      const [cooldownKey, lockValue, cooldownTtl] = setNxMock.mock.calls[0]
+        .arguments as unknown as [string, string, number];
+      assert.equal(cooldownKey, buildEnrollmentChallengeCooldownKey(phoneNumber, TEST_SECRET));
+      assert.equal(cooldownKey.includes(phoneNumber), false);
+      assert.match(cooldownKey, /^enrollments:challenge:cooldown:[0-9a-f]{64}$/);
+      assert.equal(lockValue, '1');
+      assert.equal(cooldownTtl, 60);
+
       const [key, otpHash, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
         string,
         string,
@@ -186,6 +214,113 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(ttlSeconds, 120);
       assert.equal(debugLogMock.mock.callCount(), 1);
       assert.match(String(debugLogMock.mock.calls[0].arguments[0]), /09123456789: \d{6}$/);
+    });
+
+    it('throws 429 CHALLENGE_COOLDOWN_ACTIVE without running challenge write or logging OTP when cooldown setNx returns false', async (t) => {
+      // Arrange
+      const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
+      t.after(() => debugLogMock.mock.restore());
+      const setNxMock = mock.fn(async () => false);
+      const setStringMock = mock.fn(async () => undefined);
+      const delMock = mock.fn(async () => 0);
+      const service = new EnrollmentsService(
+        {
+          setNx: setNxMock,
+          setString: setStringMock,
+          del: delMock,
+        } as unknown as RedisService,
+        createMockAppConfigService('development') as AppConfigService,
+      );
+      let caughtError: unknown;
+
+      // Act
+      try {
+        await service.createChallenge('09123456789');
+        assert.fail('Expected createChallenge to throw AppException');
+      } catch (error) {
+        caughtError = error;
+      }
+
+      // Assert
+      assert.equal(setNxMock.mock.callCount(), 1);
+      assert.equal(setStringMock.mock.callCount(), 0);
+      assert.equal(delMock.mock.callCount(), 0);
+      assert.equal(debugLogMock.mock.callCount(), 0);
+      assert.ok(caughtError instanceof AppException);
+      assert.equal(caughtError.code, 'CHALLENGE_COOLDOWN_ACTIVE');
+      assert.equal(caughtError.getStatus(), HttpStatus.TOO_MANY_REQUESTS);
+      assert.equal(
+        caughtError.message,
+        'کد تایید اخیراً برای این شماره ارسال شده است؛ لطفاً کمی بعد دوباره تلاش کنید',
+      );
+      assert.equal(caughtError.details, undefined);
+    });
+
+    it('releases the cooldown lock on challenge persistence failure without masking the original error', async (t) => {
+      // Arrange
+      const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
+      const warnLogMock = mock.method(Logger.prototype, 'warn', () => undefined);
+      t.after(() => {
+        debugLogMock.mock.restore();
+        warnLogMock.mock.restore();
+      });
+      const phoneNumber = '09123456789';
+      const expectedCooldownKey = buildEnrollmentChallengeCooldownKey(phoneNumber, TEST_SECRET);
+      const writeError = new Error('REDIS_WRITE_FAILED');
+      const cleanupError = new Error('REDIS_DEL_FAILED');
+
+      const rollbackSuccessDelMock = mock.fn(async () => 1);
+      const rollbackSuccessService = new EnrollmentsService(
+        {
+          setNx: mock.fn(async () => true),
+          setString: mock.fn(async () => {
+            throw writeError;
+          }),
+          del: rollbackSuccessDelMock,
+        } as unknown as RedisService,
+        createMockAppConfigService('development') as AppConfigService,
+      );
+
+      const rollbackFailDelMock = mock.fn(async () => {
+        throw cleanupError;
+      });
+      const rollbackFailService = new EnrollmentsService(
+        {
+          setNx: mock.fn(async () => true),
+          setString: mock.fn(async () => {
+            throw writeError;
+          }),
+          del: rollbackFailDelMock,
+        } as unknown as RedisService,
+        createMockAppConfigService('development') as AppConfigService,
+      );
+
+      let firstCaught: unknown;
+      let secondCaught: unknown;
+
+      // Act
+      try {
+        await rollbackSuccessService.createChallenge(phoneNumber);
+        assert.fail('Expected rollbackSuccessService.createChallenge to throw');
+      } catch (error) {
+        firstCaught = error;
+      }
+
+      try {
+        await rollbackFailService.createChallenge(phoneNumber);
+        assert.fail('Expected rollbackFailService.createChallenge to throw');
+      } catch (error) {
+        secondCaught = error;
+      }
+
+      // Assert
+      assert.equal(firstCaught, writeError);
+      assert.equal(rollbackSuccessDelMock.mock.callCount(), 1);
+      assert.deepEqual(rollbackSuccessDelMock.mock.calls[0].arguments, [expectedCooldownKey]);
+      assert.equal(secondCaught, writeError);
+      assert.equal(rollbackFailDelMock.mock.callCount(), 1);
+      assert.equal(warnLogMock.mock.callCount(), 1);
+      assert.equal(debugLogMock.mock.callCount(), 0);
     });
 
     it('verifies a matching OTP and atomically unlinks the Redis challenge key via unlinkIfEquals on success', async () => {
@@ -283,6 +418,7 @@ describe('EnrollmentsModule unit tests', () => {
       // Arrange
       const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
       t.after(() => debugLogMock.mock.restore());
+      const setNxMock = mock.fn(async () => true);
       const setStringMock = mock.fn(async () => undefined);
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [EnrollmentsController],
@@ -290,7 +426,7 @@ describe('EnrollmentsModule unit tests', () => {
           EnrollmentsService,
           {
             provide: RedisService,
-            useValue: { setString: setStringMock },
+            useValue: { setNx: setNxMock, setString: setStringMock },
           },
           {
             provide: AppConfigService,
@@ -305,6 +441,12 @@ describe('EnrollmentsModule unit tests', () => {
 
       // Assert
       assert.equal(result, undefined);
+      assert.equal(setNxMock.mock.callCount(), 1);
+      assert.deepEqual(setNxMock.mock.calls[0].arguments, [
+        buildEnrollmentChallengeCooldownKey('09123456789', TEST_SECRET),
+        '1',
+        60,
+      ]);
       assert.equal(setStringMock.mock.callCount(), 1);
       const [key, otpHash, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
         string,

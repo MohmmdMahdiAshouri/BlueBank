@@ -93,6 +93,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     const challengePost = spec.paths['/api/v1/enrollments/challenge']?.post;
     const challenge200 = challengePost?.responses['200'] as ResponseObject | undefined;
     const challenge400 = challengePost?.responses['400'] as ResponseObject | undefined;
+    const challenge429 = challengePost?.responses['429'] as ResponseObject | undefined;
     const challenge500 = challengePost?.responses['500'] as ResponseObject | undefined;
     const challenge200Schema = challenge200?.content?.['application/json']?.schema as
       SchemaObject | undefined;
@@ -123,6 +124,10 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.deepEqual(challenge400?.content?.['application/json']?.schema, {
       $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE}`,
     });
+    assert.deepEqual(challenge429?.content?.['application/json']?.schema, {
+      $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
+    });
+    assert.ok(challenge429?.headers?.['x-request-id']);
     assert.deepEqual(challenge500?.content?.['application/json']?.schema, {
       $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
     });

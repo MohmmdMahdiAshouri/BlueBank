@@ -1,7 +1,9 @@
 import { argon2, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const ENROLLMENT_CHALLENGE_KEY_PREFIX = 'enrollments:challenge:';
+export const ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX = 'enrollments:challenge:cooldown:';
 const PHONE_HMAC_DOMAIN = 'enrollments:challenge:phone:';
+const COOLDOWN_HMAC_DOMAIN = 'enrollments:challenge:cooldown:phone:';
 
 const ARGON2_VERSION = 19;
 const ARGON2_DEFAULT_MEMORY_KIB = 19_456;
@@ -49,12 +51,28 @@ function deriveArgon2idAsync(params: {
   });
 }
 
-export function buildEnrollmentChallengeKey(phoneNumber: string, secret: string): string {
-  const digest = createHmac('sha256', secret)
-    .update(`${PHONE_HMAC_DOMAIN}${phoneNumber}`)
-    .digest('hex');
+function buildHmacRedisKey(
+  prefix: string,
+  domain: string,
+  phoneNumber: string,
+  secret: string,
+): string {
+  const digest = createHmac('sha256', secret).update(`${domain}${phoneNumber}`).digest('hex');
 
-  return `${ENROLLMENT_CHALLENGE_KEY_PREFIX}${digest}`;
+  return `${prefix}${digest}`;
+}
+
+export function buildEnrollmentChallengeKey(phoneNumber: string, secret: string): string {
+  return buildHmacRedisKey(ENROLLMENT_CHALLENGE_KEY_PREFIX, PHONE_HMAC_DOMAIN, phoneNumber, secret);
+}
+
+export function buildEnrollmentChallengeCooldownKey(phoneNumber: string, secret: string): string {
+  return buildHmacRedisKey(
+    ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX,
+    COOLDOWN_HMAC_DOMAIN,
+    phoneNumber,
+    secret,
+  );
 }
 
 export const DUMMY_ENROLLMENT_OTP_HASH = `$argon2id$v=${ARGON2_VERSION}$m=${ARGON2_DEFAULT_MEMORY_KIB},t=${ARGON2_DEFAULT_PASSES},p=${ARGON2_DEFAULT_PARALLELISM}$${encodeUnpaddedBase64(Buffer.alloc(ARGON2_SALT_LENGTH))}$${encodeUnpaddedBase64(Buffer.alloc(ARGON2_DEFAULT_TAG_LENGTH))}`;
