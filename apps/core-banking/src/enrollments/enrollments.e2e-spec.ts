@@ -12,7 +12,10 @@ import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
 import {
   buildEnrollmentChallengeCooldownKey,
+  buildEnrollmentChallengeHourlyKey,
   buildEnrollmentChallengeKey,
+  buildEnrollmentVerifyHourlyKey,
+  buildEnrollmentVerifyMissingKey,
   hashEnrollmentOtp,
 } from './enrollment-challenge.crypto';
 
@@ -41,6 +44,12 @@ function createMockConfigService(): {
     REDIS_PASSWORD: undefined,
     REDIS_DB: 0,
     REDIS_KEY_PREFIX: 'bluebank:',
+    THROTTLE_SHORT_TTL_SECONDS: 1,
+    THROTTLE_SHORT_LIMIT: 10,
+    THROTTLE_SHORT_BLOCK_SECONDS: 300,
+    THROTTLE_LONG_TTL_MINUTES: 1,
+    THROTTLE_LONG_LIMIT: 100,
+    THROTTLE_LONG_BLOCK_SECONDS: 3600,
     ENROLLMENT_CHALLENGE_SECRET: TEST_CHALLENGE_SECRET,
   };
 
@@ -58,8 +67,62 @@ interface InMemoryRedisOptions {
 
 function createInMemoryRedisClient(options: InMemoryRedisOptions = {}) {
   const store = new Map<string, StoredRedisEntry>();
+  const zsetStore = new Map<string, Map<string, number>>();
+  const throttleHits = new Map<string, { count: number; expiresAt: number }>();
   const emitter = new EventEmitter();
   let setCallCount = 0;
+
+  const zremFromZset = (key: string, ...members: string[]): number => {
+    const membersMap = zsetStore.get(key);
+    if (!membersMap) {
+      return 0;
+    }
+    let removed = 0;
+    for (const member of members) {
+      if (membersMap.delete(member)) {
+        removed += 1;
+      }
+    }
+    if (membersMap.size === 0) {
+      zsetStore.delete(key);
+      store.delete(key);
+    } else {
+      const existing = store.get(key);
+      store.set(key, {
+        value: String(membersMap.size),
+        ...(existing?.ttlSeconds ? { ttlSeconds: existing.ttlSeconds } : {}),
+      });
+    }
+    return removed;
+  };
+
+  const pruneAndGetZset = (key: string, ttlSeconds: number, nowUs: number): Map<string, number> => {
+    const windowStartUs = nowUs - ttlSeconds * 1_000_000;
+    const membersMap = zsetStore.get(key) ?? new Map<string, number>();
+    for (const [member, score] of membersMap.entries()) {
+      if (score <= windowStartUs) {
+        membersMap.delete(member);
+      }
+    }
+    if (membersMap.size === 0) {
+      zsetStore.delete(key);
+      store.delete(key);
+    }
+    return membersMap;
+  };
+
+  const persistZsetCount = (key: string, membersMap: Map<string, number>, ttlSeconds: number) => {
+    if (membersMap.size === 0) {
+      zsetStore.delete(key);
+      store.delete(key);
+      return;
+    }
+    zsetStore.set(key, membersMap);
+    store.set(key, {
+      value: String(membersMap.size),
+      ttlSeconds,
+    });
+  };
 
   const client = Object.assign(emitter, {
     status: 'end',
@@ -98,16 +161,169 @@ function createInMemoryRedisClient(options: InMemoryRedisOptions = {}) {
         if (store.delete(key)) {
           unlinked += 1;
         }
+        zsetStore.delete(key);
       }
       return unlinked;
     }),
-    eval: mock.fn(async (_script: string, numKeys: number, key: string, expectedValue: string) => {
+    zrem: mock.fn(async (key: string, ...members: string[]) => zremFromZset(key, ...members)),
+    eval: mock.fn(async (script: string, numKeys: number, ...args: Array<string | number>) => {
+      if (numKeys === 1 && script.includes('TIME') && String(args[0]).startsWith('throttle:')) {
+        const hitKey = String(args[0]);
+        const ttlMs = Number(args[1]);
+        const limit = Number(args[2]);
+        const now = Date.now();
+        const existing = throttleHits.get(hitKey);
+        const activeCount = existing && existing.expiresAt > now ? existing.count : 0;
+        const totalHits = activeCount + 1;
+        const isBlocked = totalHits > limit ? 1 : 0;
+        if (!isBlocked) {
+          throttleHits.set(hitKey, {
+            count: totalHits,
+            expiresAt: existing && existing.expiresAt > now ? existing.expiresAt : now + ttlMs,
+          });
+        }
+        const timeToExpire = Math.ceil(ttlMs / 1000);
+        const timeToBlockExpire = isBlocked ? Math.max(1, Math.ceil(ttlMs / limit / 1000)) : 0;
+        return [totalHits, timeToExpire, isBlocked, timeToBlockExpire];
+      }
+
+      if (numKeys === 4 && script.includes('VERIFY_LOCKED')) {
+        setCallCount += 1;
+        if (options.failOnSet) {
+          throw options.failOnSet;
+        }
+        if (options.failOnSetCallNumber?.callNumber === setCallCount) {
+          throw options.failOnSetCallNumber.error;
+        }
+        const cooldownKey = String(args[0]);
+        const hourlyKey = String(args[1]);
+        const verifyHourlyKey = String(args[2]);
+        const verifyMissingKey = String(args[3]);
+        const cooldownTtlSeconds = Number(args[4]);
+        const hourlyLimit = Number(args[5]);
+        const hourlyTtlSeconds = Number(args[6]);
+        const verifyHourlyLimit = Number(args[7]);
+        const verifyHourlyTtlSeconds = Number(args[8]);
+        const attemptMember = String(args[9]);
+
+        if (store.has(cooldownKey)) {
+          return 'COOLDOWN';
+        }
+
+        const nowUs = Date.now() * 1000;
+        const verifyMap = pruneAndGetZset(verifyHourlyKey, verifyHourlyTtlSeconds, nowUs);
+        if (verifyMap.size >= verifyHourlyLimit) {
+          persistZsetCount(verifyHourlyKey, verifyMap, verifyHourlyTtlSeconds);
+          return 'VERIFY_LOCKED';
+        }
+
+        const hourlyMap = pruneAndGetZset(hourlyKey, hourlyTtlSeconds, nowUs);
+        if (hourlyMap.size >= hourlyLimit) {
+          persistZsetCount(hourlyKey, hourlyMap, hourlyTtlSeconds);
+          return 'HOURLY_LIMIT';
+        }
+
+        hourlyMap.set(attemptMember, nowUs);
+        persistZsetCount(hourlyKey, hourlyMap, hourlyTtlSeconds);
+        store.set(cooldownKey, {
+          value: '1',
+          ttlSeconds: cooldownTtlSeconds,
+        });
+        zsetStore.delete(verifyMissingKey);
+        store.delete(verifyMissingKey);
+        return 'OK';
+      }
+
+      if (numKeys === 3 && script.includes('MISSING_LOCKED')) {
+        if (options.failOnGet) {
+          throw options.failOnGet;
+        }
+        const challengeKey = String(args[0]);
+        const verifyHourlyKey = String(args[1]);
+        const verifyMissingKey = String(args[2]);
+        const verifyHourlyLimit = Number(args[3]);
+        const verifyHourlyTtlSeconds = Number(args[4]);
+        const verifyMissingLimit = Number(args[5]);
+        const verifyMissingTtlSeconds = Number(args[6]);
+        const attemptMember = String(args[7]);
+
+        const nowUs = Date.now() * 1000;
+        const verifyMap = pruneAndGetZset(verifyHourlyKey, verifyHourlyTtlSeconds, nowUs);
+        if (verifyMap.size >= verifyHourlyLimit) {
+          store.delete(challengeKey);
+          persistZsetCount(verifyHourlyKey, verifyMap, verifyHourlyTtlSeconds);
+          return ['LOCKED', ''];
+        }
+
+        const storedEntry = store.get(challengeKey);
+        if (!storedEntry) {
+          const missingMap = pruneAndGetZset(verifyMissingKey, verifyMissingTtlSeconds, nowUs);
+          if (missingMap.size >= verifyMissingLimit) {
+            persistZsetCount(verifyMissingKey, missingMap, verifyMissingTtlSeconds);
+            return ['MISSING_LOCKED', ''];
+          }
+          missingMap.set(attemptMember, nowUs);
+          persistZsetCount(verifyMissingKey, missingMap, verifyMissingTtlSeconds);
+          return ['MISSING', ''];
+        }
+
+        verifyMap.set(attemptMember, nowUs);
+        persistZsetCount(verifyHourlyKey, verifyMap, verifyHourlyTtlSeconds);
+        return ['OK', storedEntry.value];
+      }
+
+      if (numKeys === 3 && script.includes('ZREM')) {
+        if (options.failOnUnlink) {
+          throw options.failOnUnlink;
+        }
+        const challengeKey = String(args[0]);
+        const verifyHourlyKey = String(args[1]);
+        const verifyMissingKey = String(args[2]);
+        const expectedValue = String(args[3]);
+        const attemptMember = String(args[4]);
+
+        zremFromZset(verifyHourlyKey, attemptMember);
+        if (store.get(challengeKey)?.value === expectedValue) {
+          store.delete(challengeKey);
+          zsetStore.delete(verifyMissingKey);
+          store.delete(verifyMissingKey);
+          return 1;
+        }
+        return 0;
+      }
+
+      if (numKeys === 2 && script.includes('ZREMRANGEBYSCORE')) {
+        if (options.failOnUnlink) {
+          throw options.failOnUnlink;
+        }
+        const challengeKey = String(args[0]);
+        const verifyHourlyKey = String(args[1]);
+        const expectedValue = String(args[2]);
+        const verifyHourlyLimit = Number(args[3]);
+        const verifyHourlyTtlSeconds = Number(args[4]);
+
+        const nowUs = Date.now() * 1000;
+        const verifyMap = pruneAndGetZset(verifyHourlyKey, verifyHourlyTtlSeconds, nowUs);
+        if (verifyMap.size > 0) {
+          persistZsetCount(verifyHourlyKey, verifyMap, verifyHourlyTtlSeconds);
+        }
+        if (
+          verifyMap.size >= verifyHourlyLimit &&
+          store.get(challengeKey)?.value === expectedValue
+        ) {
+          store.delete(challengeKey);
+        }
+        return verifyMap.size;
+      }
+
       if (options.failOnUnlink) {
         throw options.failOnUnlink;
       }
       if (numKeys !== 1) {
         return 0;
       }
+      const key = String(args[0]);
+      const expectedValue = String(args[1]);
       const entry = store.get(key);
       if (entry && entry.value === expectedValue) {
         store.delete(key);
@@ -608,5 +824,356 @@ describe('Enrollments API (e2e)', () => {
       assert.equal(res.body.includes('internal-secret-host'), false);
       assert.equal(res.body.includes('internal-replica'), false);
     }
+  });
+
+  it('POST /api/v1/enrollments/challenge enforces 5/hour per-phone limit across rotating IPs without resetting hourly key on cooldown or verify', async (t) => {
+    // Arrange
+    const debugLogMock = mock.method(NestLogger.prototype, 'debug', () => undefined);
+    t.after(() => debugLogMock.mock.restore());
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const phoneNumber = '09123456789';
+    const cooldownKey = buildEnrollmentChallengeCooldownKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    const hourlyKey = buildEnrollmentChallengeHourlyKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    const responses: Array<Awaited<ReturnType<typeof app.inject>>> = [];
+
+    // Act
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      store.delete(cooldownKey);
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/challenge',
+        remoteAddress: `203.0.113.${attempt}`,
+        payload: { phoneNumber },
+      });
+      responses.push(res);
+    }
+
+    // Cooldown rejection must not wipe or corrupt hourly quota; verify must not reset hourly quota either
+    const duringCooldownRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: '203.0.113.50',
+      payload: { phoneNumber },
+    });
+    const lastCall = debugLogMock.mock.calls[debugLogMock.mock.calls.length - 1];
+    const lastOtpMatch = String(lastCall?.arguments[0] ?? '').match(/(\d{6})$/);
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: '203.0.113.51',
+      payload: { phoneNumber, otp: lastOtpMatch?.[1] ?? '000000' },
+    });
+
+    // Even after cooldown expires and OTP is verified, 6th request from a new IP within 1h is blocked
+    store.delete(cooldownKey);
+    const sixthRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: '203.0.113.6',
+      payload: { phoneNumber },
+    });
+
+    // Assert
+    for (const res of responses) {
+      assert.equal(res.statusCode, 200);
+    }
+    assert.equal(duringCooldownRes.statusCode, 429);
+    assert.equal(
+      duringCooldownRes.json<ApiErrorResponse>().error.code,
+      'CHALLENGE_COOLDOWN_ACTIVE',
+    );
+    assert.equal(verifyRes.statusCode, 200);
+    assert.equal(sixthRes.statusCode, 429);
+    const sixthBody = sixthRes.json<ApiErrorResponse>();
+    assert.equal(sixthBody.success, false);
+    assert.equal(sixthBody.statusCode, 429);
+    assert.equal(sixthBody.error.code, 'CHALLENGE_HOURLY_LIMIT_EXCEEDED');
+    assert.equal(
+      sixthBody.message,
+      'تعداد درخواست‌های کد تایید برای این شماره به سقف مجاز ساعتی رسیده است؛ لطفاً یک ساعت دیگر تلاش کنید',
+    );
+    assert.deepEqual(store.get(hourlyKey), { value: '5', ttlSeconds: 3600 });
+    assert.equal(store.has(cooldownKey), false);
+  });
+
+  it('applies per-endpoint @RateLimit on /enrollments/challenge without blocking /enrollments/verify for the same IP', async () => {
+    // Arrange
+    const { app } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const attackerIp = '198.51.100.42';
+
+    // Act
+    const challengeStatuses: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/challenge',
+        remoteAddress: attackerIp,
+        payload: { phoneNumber: `0912345678${i}` },
+      });
+      challengeStatuses.push(res.statusCode);
+    }
+    const sixthChallengeRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: attackerIp,
+      payload: { phoneNumber: '09123456789' },
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: attackerIp,
+      payload: { phoneNumber: '09123456789', otp: '482910' },
+    });
+
+    // Assert
+    assert.deepEqual(challengeStatuses, [200, 200, 200, 200, 200, 429]);
+    assert.equal(sixthChallengeRes.statusCode, 429);
+    assert.equal(sixthChallengeRes.json<ApiErrorResponse>().error.code, 'RATE_LIMITED');
+    assert.equal(verifyRes.statusCode, 422);
+  });
+
+  it('POST /api/v1/enrollments/verify invalidates challenge after 5 failed attempts across rotating IPs and blocks challenge recreation for 1 hour', async (t) => {
+    // Arrange
+    const debugLogMock = mock.method(NestLogger.prototype, 'debug', () => undefined);
+    t.after(() => debugLogMock.mock.restore());
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const phoneNumber = '09123456789';
+    const challengeKey = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    const cooldownKey = buildEnrollmentChallengeCooldownKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_CHALLENGE_SECRET);
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: '203.0.113.1',
+      payload: { phoneNumber },
+    });
+    const issuedOtpMatch = String(debugLogMock.mock.calls[0]?.arguments[0] ?? '').match(/(\d{6})$/);
+    const validOtp = issuedOtpMatch?.[1] ?? '000000';
+    const wrongOtp = validOtp === '999999' ? '888888' : '999999';
+
+    // Act
+    const failedResponses: Array<Awaited<ReturnType<typeof app.inject>>> = [];
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/verify',
+        remoteAddress: `203.0.113.${attempt + 10}`,
+        payload: { phoneNumber, otp: wrongOtp },
+      });
+      failedResponses.push(res);
+    }
+    const challengeStillExistsAfterFourFailures = store.has(challengeKey);
+
+    const fifthWrongRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: '203.0.113.15',
+      payload: { phoneNumber, otp: wrongOtp },
+    });
+    const challengeExistsAfterFifthFailure = store.has(challengeKey);
+
+    const sixthVerifyWithValidOtpRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: '203.0.113.16',
+      payload: { phoneNumber, otp: validOtp },
+    });
+
+    // Even after cooldown expires, attacker cannot recreate the OTP key to guess 5 more times
+    store.delete(cooldownKey);
+    const challengeRecreateRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: '203.0.113.17',
+      payload: { phoneNumber },
+    });
+
+    // Assert
+    for (const res of failedResponses) {
+      assert.equal(res.statusCode, 422);
+      assert.equal(res.json<ApiErrorResponse>().error.code, 'INVALID_OR_EXPIRED_OTP');
+    }
+    assert.equal(challengeStillExistsAfterFourFailures, true);
+    assert.equal(fifthWrongRes.statusCode, 422);
+    assert.equal(fifthWrongRes.json<ApiErrorResponse>().error.code, 'INVALID_OR_EXPIRED_OTP');
+    assert.equal(challengeExistsAfterFifthFailure, false);
+
+    assert.equal(sixthVerifyWithValidOtpRes.statusCode, 429);
+    const sixthBody = sixthVerifyWithValidOtpRes.json<ApiErrorResponse>();
+    assert.equal(sixthBody.error.code, 'OTP_VERIFY_ATTEMPTS_EXCEEDED');
+    assert.equal(
+      sixthBody.message,
+      'تعداد تلاش‌های ناموفق برای تایید کد بیش از حد مجاز بوده است؛ لطفاً کمی بعد دوباره تلاش کنید',
+    );
+
+    assert.equal(challengeRecreateRes.statusCode, 429);
+    assert.equal(
+      challengeRecreateRes.json<ApiErrorResponse>().error.code,
+      'OTP_VERIFY_ATTEMPTS_EXCEEDED',
+    );
+    assert.deepEqual(store.get(verifyHourlyKey), { value: '5', ttlSeconds: 3600 });
+  });
+
+  it('POST /api/v1/enrollments/verify caps concurrent requests from different IPs atomically at 5 attempts and carries failures across challenges', async (t) => {
+    // Arrange
+    const debugLogMock = mock.method(NestLogger.prototype, 'debug', () => undefined);
+    t.after(() => debugLogMock.mock.restore());
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+
+    // Part A: 10 concurrent wrong verify guesses from 10 distinct IPs on phone A
+    const phoneA = '09123456789';
+    const challengeKeyA = buildEnrollmentChallengeKey(phoneA, TEST_CHALLENGE_SECRET);
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: '203.0.113.1',
+      payload: { phoneNumber: phoneA },
+    });
+
+    // Part B: 3 failed attempts on phone B challenge #1 -> new challenge #2 only leaves 2 attempts
+    const phoneB = '09351112233';
+    const cooldownKeyB = buildEnrollmentChallengeCooldownKey(phoneB, TEST_CHALLENGE_SECRET);
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: '203.0.113.2',
+      payload: { phoneNumber: phoneB },
+    });
+
+    // Act
+    const concurrentResults = await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        app.inject({
+          method: 'POST',
+          url: '/api/v1/enrollments/verify',
+          remoteAddress: `198.51.100.${idx + 1}`,
+          payload: { phoneNumber: phoneA, otp: `00000${idx}` },
+        }),
+      ),
+    );
+
+    for (let i = 0; i < 3; i += 1) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/verify',
+        remoteAddress: `198.51.100.${20 + i}`,
+        payload: { phoneNumber: phoneB, otp: '000000' },
+      });
+    }
+    store.delete(cooldownKeyB);
+    const challengeB2Res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: '198.51.100.30',
+      payload: { phoneNumber: phoneB },
+    });
+    const bFail4 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: '198.51.100.31',
+      payload: { phoneNumber: phoneB, otp: '000000' },
+    });
+    const bFail5 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: '198.51.100.32',
+      payload: { phoneNumber: phoneB, otp: '000000' },
+    });
+    const bLocked6 = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: '198.51.100.33',
+      payload: { phoneNumber: phoneB, otp: '000000' },
+    });
+
+    // Assert
+    const concurrent422 = concurrentResults.filter((r) => r.statusCode === 422).length;
+    const concurrent429 = concurrentResults.filter((r) => r.statusCode === 429).length;
+    assert.equal(concurrent422, 5);
+    assert.equal(concurrent429, 5);
+    assert.equal(store.has(challengeKeyA), false);
+
+    assert.equal(challengeB2Res.statusCode, 200);
+    assert.equal(bFail4.statusCode, 422);
+    assert.equal(bFail5.statusCode, 422);
+    assert.equal(bLocked6.statusCode, 429);
+    assert.equal(bLocked6.json<ApiErrorResponse>().error.code, 'OTP_VERIFY_ATTEMPTS_EXCEEDED');
+  });
+
+  it('POST /api/v1/enrollments/verify limits blind probes without active challenge and lets legitimate /challenge clear probe noise while keeping @RateLimit isolated on /verify', async (t) => {
+    // Arrange
+    const debugLogMock = mock.method(NestLogger.prototype, 'debug', () => undefined);
+    t.after(() => debugLogMock.mock.restore());
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const victimPhone = '09120001122';
+    const verifyMissingKey = buildEnrollmentVerifyMissingKey(victimPhone, TEST_CHALLENGE_SECRET);
+    const attackerIp = '198.51.100.99';
+
+    // Act
+    const blindStatuses: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/verify',
+        remoteAddress: `203.0.113.${80 + i}`,
+        payload: { phoneNumber: victimPhone, otp: '111111' },
+      });
+      blindStatuses.push(res.statusCode);
+    }
+    const legitChallengeAfterNoise = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: '203.0.113.90',
+      payload: { phoneNumber: victimPhone },
+    });
+    const issuedOtpMatch = String(debugLogMock.mock.calls[0]?.arguments[0] ?? '').match(/(\d{6})$/);
+    const legitVerifyAfterNoise = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: '203.0.113.90',
+      payload: { phoneNumber: victimPhone, otp: issuedOtpMatch?.[1] ?? '000000' },
+    });
+
+    // Also test single-IP @RateLimit burst on /verify does not block /challenge
+    const singleIpVerifyStatuses: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/verify',
+        remoteAddress: attackerIp,
+        payload: { phoneNumber: `0912345670${i}`, otp: '482910' },
+      });
+      singleIpVerifyStatuses.push(res.statusCode);
+    }
+    const sixthVerifySingleIp = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      remoteAddress: attackerIp,
+      payload: { phoneNumber: '09123456799', otp: '482910' },
+    });
+    const challengeSameIpRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/challenge',
+      remoteAddress: attackerIp,
+      payload: { phoneNumber: '09123456799' },
+    });
+
+    // Assert
+    assert.deepEqual(blindStatuses, [422, 422, 422, 422, 422, 429]);
+    assert.equal(legitChallengeAfterNoise.statusCode, 200);
+    assert.equal(legitVerifyAfterNoise.statusCode, 200);
+    assert.equal(store.has(verifyMissingKey), false);
+
+    assert.deepEqual(singleIpVerifyStatuses, [422, 422, 422, 422, 422, 429]);
+    assert.equal(sixthVerifySingleIp.statusCode, 429);
+    assert.equal(sixthVerifySingleIp.json<ApiErrorResponse>().error.code, 'RATE_LIMITED');
+    assert.ok(sixthVerifySingleIp.headers['retry-after']);
+    assert.equal(challengeSameIpRes.statusCode, 200);
   });
 });

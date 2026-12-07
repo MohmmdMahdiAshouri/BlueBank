@@ -2,10 +2,16 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildEnrollmentChallengeCooldownKey,
+  buildEnrollmentChallengeHourlyKey,
   buildEnrollmentChallengeKey,
+  buildEnrollmentVerifyHourlyKey,
+  buildEnrollmentVerifyMissingKey,
   DUMMY_ENROLLMENT_OTP_HASH,
   ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX,
+  ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX,
   ENROLLMENT_CHALLENGE_KEY_PREFIX,
+  ENROLLMENT_VERIFY_HOURLY_KEY_PREFIX,
+  ENROLLMENT_VERIFY_MISSING_KEY_PREFIX,
   hashEnrollmentOtp,
   verifyEnrollmentOtp,
 } from './enrollment-challenge.crypto';
@@ -56,6 +62,65 @@ describe('enrollment-challenge.crypto', () => {
       challengeKey.slice(ENROLLMENT_CHALLENGE_KEY_PREFIX.length),
     );
     assert.notEqual(cooldownKey, rotatedSecretCooldownKey);
+  });
+
+  it('derives domain-separated HMAC-SHA256 hourly limit keys distinct from challenge and cooldown keys', () => {
+    // Arrange
+    const phone = '09123456789';
+
+    // Act
+    const challengeKey = buildEnrollmentChallengeKey(phone, TEST_SECRET);
+    const cooldownKey = buildEnrollmentChallengeCooldownKey(phone, TEST_SECRET);
+    const hourlyKey = buildEnrollmentChallengeHourlyKey(phone, TEST_SECRET);
+    const hourlyKeyAgain = buildEnrollmentChallengeHourlyKey(phone, TEST_SECRET);
+    const rotatedSecretHourlyKey = buildEnrollmentChallengeHourlyKey(phone, OTHER_SECRET);
+
+    // Assert
+    assert.equal(hourlyKey, hourlyKeyAgain);
+    assert.ok(hourlyKey.startsWith(ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX));
+    assert.match(hourlyKey, /^enrollments:challenge:hourly:[0-9a-f]{64}$/);
+    assert.equal(hourlyKey.includes(phone), false);
+    assert.equal(hourlyKey.includes('9123456789'), false);
+    assert.notEqual(
+      hourlyKey.slice(ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX.length),
+      challengeKey.slice(ENROLLMENT_CHALLENGE_KEY_PREFIX.length),
+    );
+    assert.notEqual(
+      hourlyKey.slice(ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX.length),
+      cooldownKey.slice(ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX.length),
+    );
+    assert.notEqual(hourlyKey, rotatedSecretHourlyKey);
+  });
+
+  it('derives domain-separated HMAC-SHA256 verify hourly and missing keys distinct from all other enrollment keys', () => {
+    // Arrange
+    const phone = '09123456789';
+
+    // Act
+    const challengeKey = buildEnrollmentChallengeKey(phone, TEST_SECRET);
+    const cooldownKey = buildEnrollmentChallengeCooldownKey(phone, TEST_SECRET);
+    const challengeHourlyKey = buildEnrollmentChallengeHourlyKey(phone, TEST_SECRET);
+    const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phone, TEST_SECRET);
+    const verifyMissingKey = buildEnrollmentVerifyMissingKey(phone, TEST_SECRET);
+    const rotatedSecretVerifyHourlyKey = buildEnrollmentVerifyHourlyKey(phone, OTHER_SECRET);
+
+    // Assert
+    assert.ok(verifyHourlyKey.startsWith(ENROLLMENT_VERIFY_HOURLY_KEY_PREFIX));
+    assert.match(verifyHourlyKey, /^enrollments:verify:hourly:[0-9a-f]{64}$/);
+    assert.ok(verifyMissingKey.startsWith(ENROLLMENT_VERIFY_MISSING_KEY_PREFIX));
+    assert.match(verifyMissingKey, /^enrollments:verify:missing:[0-9a-f]{64}$/);
+    assert.equal(verifyHourlyKey.includes(phone), false);
+    assert.equal(verifyMissingKey.includes(phone), false);
+
+    const digests = [
+      challengeKey.slice(ENROLLMENT_CHALLENGE_KEY_PREFIX.length),
+      cooldownKey.slice(ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX.length),
+      challengeHourlyKey.slice(ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX.length),
+      verifyHourlyKey.slice(ENROLLMENT_VERIFY_HOURLY_KEY_PREFIX.length),
+      verifyMissingKey.slice(ENROLLMENT_VERIFY_MISSING_KEY_PREFIX.length),
+    ];
+    assert.equal(new Set(digests).size, 5);
+    assert.notEqual(verifyHourlyKey, rotatedSecretVerifyHourlyKey);
   });
 
   it('hashes OTP with Node.js native Argon2id, random salt, pepper, and key association', async () => {

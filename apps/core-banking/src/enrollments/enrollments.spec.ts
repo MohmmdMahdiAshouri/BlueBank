@@ -8,7 +8,11 @@ import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
 import {
   buildEnrollmentChallengeCooldownKey,
+  buildEnrollmentChallengeHourlyKey,
   buildEnrollmentChallengeKey,
+  buildEnrollmentVerifyHourlyKey,
+  buildEnrollmentVerifyMissingKey,
+  DUMMY_ENROLLMENT_OTP_HASH,
   hashEnrollmentOtp,
 } from './enrollment-challenge.crypto';
 import { enrollmentVerifySchema } from './enrollment-verify.schema';
@@ -16,7 +20,13 @@ import { EnrollmentsController } from './enrollments.controller';
 import { enrollmentChallengeSchema } from './enrollments.schema';
 import {
   ENROLLMENT_CHALLENGE_COOLDOWN_TTL_SECONDS,
+  ENROLLMENT_CHALLENGE_HOURLY_LIMIT,
+  ENROLLMENT_CHALLENGE_HOURLY_TTL_SECONDS,
   ENROLLMENT_CHALLENGE_TTL_SECONDS,
+  ENROLLMENT_VERIFY_HOURLY_LIMIT,
+  ENROLLMENT_VERIFY_HOURLY_TTL_SECONDS,
+  ENROLLMENT_VERIFY_MISSING_LIMIT,
+  ENROLLMENT_VERIFY_MISSING_TTL_SECONDS,
   EnrollmentsService,
 } from './enrollments.service';
 
@@ -157,20 +167,20 @@ describe('EnrollmentsModule unit tests', () => {
   });
 
   describe('EnrollmentsService', () => {
-    it('acquires an HMAC-hashed NX cooldown lock before hashing OTP with Argon2id and storing challenge for 2 minutes', async (t) => {
+    it('atomically reserves cooldown and hourly quota via Lua before hashing OTP with Argon2id and storing challenge for 2 minutes', async (t) => {
       // Arrange
       const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
       t.after(() => debugLogMock.mock.restore());
       const callOrder: string[] = [];
-      const setNxMock = mock.fn(async () => {
-        callOrder.push('setNx');
-        return true;
+      const evalMock = mock.fn(async () => {
+        callOrder.push('eval');
+        return 'OK' as const;
       });
       const setStringMock = mock.fn(async () => {
         callOrder.push('setString');
       });
       const mockRedisService = {
-        setNx: setNxMock,
+        eval: evalMock,
         setString: setStringMock,
       } as unknown as RedisService;
       const devService = new EnrollmentsService(
@@ -189,18 +199,38 @@ describe('EnrollmentsModule unit tests', () => {
 
       // Assert
       assert.equal(ENROLLMENT_CHALLENGE_COOLDOWN_TTL_SECONDS, 60);
+      assert.equal(ENROLLMENT_CHALLENGE_HOURLY_LIMIT, 5);
+      assert.equal(ENROLLMENT_CHALLENGE_HOURLY_TTL_SECONDS, 3600);
       assert.equal(ENROLLMENT_CHALLENGE_TTL_SECONDS, 120);
-      assert.deepEqual(callOrder, ['setNx', 'setString', 'setNx', 'setString']);
-      assert.equal(setNxMock.mock.callCount(), 2);
+      assert.equal(ENROLLMENT_VERIFY_HOURLY_LIMIT, 5);
+      assert.equal(ENROLLMENT_VERIFY_HOURLY_TTL_SECONDS, 3600);
+      assert.equal(ENROLLMENT_VERIFY_MISSING_LIMIT, 5);
+      assert.equal(ENROLLMENT_VERIFY_MISSING_TTL_SECONDS, 300);
+      assert.deepEqual(callOrder, ['eval', 'setString', 'eval', 'setString']);
+      assert.equal(evalMock.mock.callCount(), 2);
       assert.equal(setStringMock.mock.callCount(), 2);
 
-      const [cooldownKey, lockValue, cooldownTtl] = setNxMock.mock.calls[0]
-        .arguments as unknown as [string, string, number];
-      assert.equal(cooldownKey, buildEnrollmentChallengeCooldownKey(phoneNumber, TEST_SECRET));
-      assert.equal(cooldownKey.includes(phoneNumber), false);
-      assert.match(cooldownKey, /^enrollments:challenge:cooldown:[0-9a-f]{64}$/);
-      assert.equal(lockValue, '1');
-      assert.equal(cooldownTtl, 60);
+      const [luaScript, keys, args] = evalMock.mock.calls[0].arguments as unknown as [
+        string,
+        string[],
+        Array<string | number>,
+      ];
+      assert.match(luaScript, /ZREMRANGEBYSCORE/);
+      assert.match(luaScript, /EXPIRE/);
+      assert.equal(keys[0], buildEnrollmentChallengeCooldownKey(phoneNumber, TEST_SECRET));
+      assert.equal(keys[0].includes(phoneNumber), false);
+      assert.match(keys[0], /^enrollments:challenge:cooldown:[0-9a-f]{64}$/);
+      assert.equal(keys[1], buildEnrollmentChallengeHourlyKey(phoneNumber, TEST_SECRET));
+      assert.equal(keys[1].includes(phoneNumber), false);
+      assert.match(keys[1], /^enrollments:challenge:hourly:[0-9a-f]{64}$/);
+      assert.equal(keys[2], buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_SECRET));
+      assert.equal(keys[3], buildEnrollmentVerifyMissingKey(phoneNumber, TEST_SECRET));
+      assert.equal(args[0], 60);
+      assert.equal(args[1], 5);
+      assert.equal(args[2], 3600);
+      assert.equal(args[3], 5);
+      assert.equal(args[4], 3600);
+      assert.match(String(args[5]), /^[0-9a-f-]{36}$/);
 
       const [key, otpHash, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
         string,
@@ -216,18 +246,20 @@ describe('EnrollmentsModule unit tests', () => {
       assert.match(String(debugLogMock.mock.calls[0].arguments[0]), /09123456789: \d{6}$/);
     });
 
-    it('throws 429 CHALLENGE_COOLDOWN_ACTIVE without running challenge write or logging OTP when cooldown setNx returns false', async (t) => {
+    it('throws 429 CHALLENGE_COOLDOWN_ACTIVE without hashing OTP or writing challenge when Lua returns COOLDOWN', async (t) => {
       // Arrange
       const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
       t.after(() => debugLogMock.mock.restore());
-      const setNxMock = mock.fn(async () => false);
+      const evalMock = mock.fn(async () => 'COOLDOWN' as const);
       const setStringMock = mock.fn(async () => undefined);
       const delMock = mock.fn(async () => 0);
+      const zremMock = mock.fn(async () => 0);
       const service = new EnrollmentsService(
         {
-          setNx: setNxMock,
+          eval: evalMock,
           setString: setStringMock,
           del: delMock,
+          zrem: zremMock,
         } as unknown as RedisService,
         createMockAppConfigService('development') as AppConfigService,
       );
@@ -242,9 +274,10 @@ describe('EnrollmentsModule unit tests', () => {
       }
 
       // Assert
-      assert.equal(setNxMock.mock.callCount(), 1);
+      assert.equal(evalMock.mock.callCount(), 1);
       assert.equal(setStringMock.mock.callCount(), 0);
       assert.equal(delMock.mock.callCount(), 0);
+      assert.equal(zremMock.mock.callCount(), 0);
       assert.equal(debugLogMock.mock.callCount(), 0);
       assert.ok(caughtError instanceof AppException);
       assert.equal(caughtError.code, 'CHALLENGE_COOLDOWN_ACTIVE');
@@ -256,7 +289,87 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(caughtError.details, undefined);
     });
 
-    it('releases the cooldown lock on challenge persistence failure without masking the original error', async (t) => {
+    it('throws 429 CHALLENGE_HOURLY_LIMIT_EXCEEDED without deleting keys or hashing OTP when Lua returns HOURLY_LIMIT', async (t) => {
+      // Arrange
+      const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
+      t.after(() => debugLogMock.mock.restore());
+      const evalMock = mock.fn(async () => 'HOURLY_LIMIT' as const);
+      const setStringMock = mock.fn(async () => undefined);
+      const delMock = mock.fn(async () => 0);
+      const zremMock = mock.fn(async () => 0);
+      const service = new EnrollmentsService(
+        {
+          eval: evalMock,
+          setString: setStringMock,
+          del: delMock,
+          zrem: zremMock,
+        } as unknown as RedisService,
+        createMockAppConfigService('development') as AppConfigService,
+      );
+      let caughtError: unknown;
+
+      // Act
+      try {
+        await service.createChallenge('09123456789');
+        assert.fail('Expected createChallenge to throw AppException');
+      } catch (error) {
+        caughtError = error;
+      }
+
+      // Assert
+      assert.equal(evalMock.mock.callCount(), 1);
+      assert.equal(setStringMock.mock.callCount(), 0);
+      assert.equal(delMock.mock.callCount(), 0);
+      assert.equal(zremMock.mock.callCount(), 0);
+      assert.equal(debugLogMock.mock.callCount(), 0);
+      assert.ok(caughtError instanceof AppException);
+      assert.equal(caughtError.code, 'CHALLENGE_HOURLY_LIMIT_EXCEEDED');
+      assert.equal(caughtError.getStatus(), HttpStatus.TOO_MANY_REQUESTS);
+      assert.equal(
+        caughtError.message,
+        'تعداد درخواست‌های کد تایید برای این شماره به سقف مجاز ساعتی رسیده است؛ لطفاً یک ساعت دیگر تلاش کنید',
+      );
+      assert.equal(caughtError.details, undefined);
+    });
+
+    it('throws 429 OTP_VERIFY_ATTEMPTS_EXCEEDED when phone verify failure lockout is active during createChallenge', async (t) => {
+      // Arrange
+      const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
+      t.after(() => debugLogMock.mock.restore());
+      const evalMock = mock.fn(async () => 'VERIFY_LOCKED' as const);
+      const setStringMock = mock.fn(async () => undefined);
+      const service = new EnrollmentsService(
+        {
+          eval: evalMock,
+          setString: setStringMock,
+        } as unknown as RedisService,
+        createMockAppConfigService('development') as AppConfigService,
+      );
+      let caughtError: unknown;
+
+      // Act
+      try {
+        await service.createChallenge('09123456789');
+        assert.fail('Expected createChallenge to throw AppException');
+      } catch (error) {
+        caughtError = error;
+      }
+
+      // Assert
+      assert.equal(evalMock.mock.callCount(), 1);
+      assert.equal(setStringMock.mock.callCount(), 0);
+      assert.equal(debugLogMock.mock.callCount(), 0);
+      assert.ok(caughtError instanceof AppException);
+      assert.equal(caughtError.code, 'OTP_VERIFY_ATTEMPTS_EXCEEDED');
+      assert.equal(caughtError.getStatus(), HttpStatus.TOO_MANY_REQUESTS);
+      assert.equal(
+        caughtError.message,
+        'به دلیل تعداد بالای تلاش‌های ناموفق تایید کد، امکان ارسال مجدد کد تا یک ساعت وجود ندارد',
+      );
+      assert.equal(caughtError.details, undefined);
+    });
+
+    it('rolls back cooldown lock via del and only the failed attempt member via zrem on challenge persistence failure', async (t) => {
       // Arrange
       const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
       const warnLogMock = mock.method(Logger.prototype, 'warn', () => undefined);
@@ -266,17 +379,24 @@ describe('EnrollmentsModule unit tests', () => {
       });
       const phoneNumber = '09123456789';
       const expectedCooldownKey = buildEnrollmentChallengeCooldownKey(phoneNumber, TEST_SECRET);
+      const expectedHourlyKey = buildEnrollmentChallengeHourlyKey(phoneNumber, TEST_SECRET);
       const writeError = new Error('REDIS_WRITE_FAILED');
       const cleanupError = new Error('REDIS_DEL_FAILED');
 
+      let recordedMember = '';
       const rollbackSuccessDelMock = mock.fn(async () => 1);
+      const rollbackSuccessZremMock = mock.fn(async () => 1);
       const rollbackSuccessService = new EnrollmentsService(
         {
-          setNx: mock.fn(async () => true),
+          eval: mock.fn(async (_script: string, _keys: string[], args: Array<string | number>) => {
+            recordedMember = String(args[5]);
+            return 'OK' as const;
+          }),
           setString: mock.fn(async () => {
             throw writeError;
           }),
           del: rollbackSuccessDelMock,
+          zrem: rollbackSuccessZremMock,
         } as unknown as RedisService,
         createMockAppConfigService('development') as AppConfigService,
       );
@@ -284,13 +404,15 @@ describe('EnrollmentsModule unit tests', () => {
       const rollbackFailDelMock = mock.fn(async () => {
         throw cleanupError;
       });
+      const rollbackFailZremMock = mock.fn(async () => 1);
       const rollbackFailService = new EnrollmentsService(
         {
-          setNx: mock.fn(async () => true),
+          eval: mock.fn(async () => 'OK' as const),
           setString: mock.fn(async () => {
             throw writeError;
           }),
           del: rollbackFailDelMock,
+          zrem: rollbackFailZremMock,
         } as unknown as RedisService,
         createMockAppConfigService('development') as AppConfigService,
       );
@@ -317,26 +439,39 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(firstCaught, writeError);
       assert.equal(rollbackSuccessDelMock.mock.callCount(), 1);
       assert.deepEqual(rollbackSuccessDelMock.mock.calls[0].arguments, [expectedCooldownKey]);
+      assert.equal(rollbackSuccessZremMock.mock.callCount(), 1);
+      assert.deepEqual(rollbackSuccessZremMock.mock.calls[0].arguments, [
+        expectedHourlyKey,
+        recordedMember,
+      ]);
       assert.equal(secondCaught, writeError);
       assert.equal(rollbackFailDelMock.mock.callCount(), 1);
+      assert.equal(rollbackFailZremMock.mock.callCount(), 1);
       assert.equal(warnLogMock.mock.callCount(), 1);
       assert.equal(debugLogMock.mock.callCount(), 0);
     });
 
-    it('verifies a matching OTP and atomically unlinks the Redis challenge key via unlinkIfEquals on success', async () => {
+    it('verifies a matching OTP via atomic Lua prepare + consume scripts and releases only the valid attempt slot', async () => {
       // Arrange
       const phoneNumber = '09123456789';
       const otp = '482910';
       const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
+      const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_SECRET);
+      const verifyMissingKey = buildEnrollmentVerifyMissingKey(phoneNumber, TEST_SECRET);
       const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
-      const getStringMock = mock.fn<(redisKey: string) => Promise<string | null>>(
-        async () => otpHash,
-      );
-      const unlinkIfEqualsMock = mock.fn<
-        (redisKey: string, expectedValue: string) => Promise<boolean>
-      >(async () => true);
+      let recordedMember = '';
+      const evalMock = mock.fn<
+        (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
+      >(async (...callArgs) => {
+        const [script, , args] = callArgs;
+        if (script.includes("redis.call('ZREM'")) {
+          return 1;
+        }
+        recordedMember = String(args[4]);
+        return ['OK', otpHash] as const;
+      });
       const service = new EnrollmentsService(
-        { getString: getStringMock, unlinkIfEquals: unlinkIfEqualsMock } as unknown as RedisService,
+        { eval: evalMock } as unknown as RedisService,
         createMockAppConfigService() as AppConfigService,
       );
 
@@ -344,50 +479,81 @@ describe('EnrollmentsModule unit tests', () => {
       await service.verifyChallenge(phoneNumber, otp);
 
       // Assert
-      assert.equal(getStringMock.mock.callCount(), 1);
-      assert.equal(getStringMock.mock.calls[0].arguments[0], key);
-      assert.equal(unlinkIfEqualsMock.mock.callCount(), 1);
-      assert.deepEqual(unlinkIfEqualsMock.mock.calls[0].arguments, [key, otpHash]);
+      assert.equal(evalMock.mock.callCount(), 2);
+      const [, prepareKeys, prepareArgs] = evalMock.mock.calls[0].arguments as unknown as [
+        string,
+        string[],
+        Array<string | number>,
+      ];
+      assert.deepEqual(prepareKeys, [key, verifyHourlyKey, verifyMissingKey]);
+      assert.equal(prepareArgs[0], 5);
+      assert.equal(prepareArgs[1], 3600);
+      assert.equal(prepareArgs[2], 5);
+      assert.equal(prepareArgs[3], 300);
+      assert.match(String(prepareArgs[4]), /^[0-9a-f-]{36}$/);
+
+      const [consumeScript, consumeKeys, consumeArgs] = evalMock.mock.calls[1]
+        .arguments as unknown as [string, string[], Array<string | number>];
+      assert.match(consumeScript, /ZREM/);
+      assert.match(consumeScript, /UNLINK/);
+      assert.deepEqual(consumeKeys, [key, verifyHourlyKey, verifyMissingKey]);
+      assert.deepEqual(consumeArgs, [otpHash, recordedMember]);
     });
 
-    it('throws uniform Persian AppException without details when challenge is missing, OTP mismatches, hash is corrupted, or already consumed', async () => {
+    it('throws uniform 422 INVALID_OR_EXPIRED_OTP and runs failure finalization Lua for wrong or corrupted active OTPs', async () => {
       // Arrange
       const phoneNumber = '09123456789';
       const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
+      const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_SECRET);
       const validHash = await hashEnrollmentOtp('482910', key, TEST_SECRET);
-      const scenarios = [
-        { storedHash: null, submittedOtp: '482910', unlinkReturn: false, expectUnlinkCall: false },
+      const scenarios: Array<{
+        prepareResult: ['MISSING', ''] | ['OK', string];
+        submittedOtp: string;
+        consumeReturn: number;
+        expectedSecondLua: 'NONE' | 'FAILURE' | 'CONSUME';
+      }> = [
         {
-          storedHash: validHash,
+          prepareResult: ['MISSING', ''],
+          submittedOtp: '482910',
+          consumeReturn: 0,
+          expectedSecondLua: 'NONE',
+        },
+        {
+          prepareResult: ['OK', validHash],
           submittedOtp: '999999',
-          unlinkReturn: false,
-          expectUnlinkCall: false,
+          consumeReturn: 0,
+          expectedSecondLua: 'FAILURE',
         },
         {
-          storedHash: 'corrupted-hash',
+          prepareResult: ['OK', 'corrupted-hash'],
           submittedOtp: '482910',
-          unlinkReturn: false,
-          expectUnlinkCall: false,
+          consumeReturn: 0,
+          expectedSecondLua: 'FAILURE',
         },
         {
-          storedHash: validHash,
+          prepareResult: ['OK', validHash],
           submittedOtp: '482910',
-          unlinkReturn: false,
-          expectUnlinkCall: true,
+          consumeReturn: 0,
+          expectedSecondLua: 'CONSUME',
         },
       ];
       const capturedErrors: unknown[] = [];
-      const unlinkCallCounts: number[] = [];
+      const evalCallsByScenario: Array<{ count: number; secondScript: string }> = [];
 
       // Act
       for (const scenario of scenarios) {
-        const getStringMock = mock.fn(async () => scenario.storedHash);
-        const unlinkIfEqualsMock = mock.fn(async () => scenario.unlinkReturn);
+        let callIndex = 0;
+        const evalMock = mock.fn<
+          (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
+        >(async () => {
+          callIndex += 1;
+          if (callIndex === 1) {
+            return scenario.prepareResult;
+          }
+          return scenario.consumeReturn;
+        });
         const service = new EnrollmentsService(
-          {
-            getString: getStringMock,
-            unlinkIfEquals: unlinkIfEqualsMock,
-          } as unknown as RedisService,
+          { eval: evalMock } as unknown as RedisService,
           createMockAppConfigService() as AppConfigService,
         );
 
@@ -396,7 +562,10 @@ describe('EnrollmentsModule unit tests', () => {
           assert.fail('Expected verifyChallenge to throw AppException');
         } catch (error) {
           capturedErrors.push(error);
-          unlinkCallCounts.push(unlinkIfEqualsMock.mock.callCount());
+          evalCallsByScenario.push({
+            count: evalMock.mock.callCount(),
+            secondScript: String(evalMock.mock.calls[1]?.arguments[0] ?? ''),
+          });
         }
       }
 
@@ -408,7 +577,103 @@ describe('EnrollmentsModule unit tests', () => {
         assert.equal(error.getStatus(), HttpStatus.UNPROCESSABLE_ENTITY);
         assert.equal(error.message, 'کد وارد شده صحیح نیست یا منقضی شده است');
         assert.equal(error.details, undefined);
-        assert.equal(unlinkCallCounts[i], scenarios[i].expectUnlinkCall ? 1 : 0);
+
+        const scenarioExpectation = scenarios[i].expectedSecondLua;
+        if (scenarioExpectation === 'NONE') {
+          assert.equal(evalCallsByScenario[i].count, 1);
+        } else if (scenarioExpectation === 'FAILURE') {
+          assert.equal(evalCallsByScenario[i].count, 2);
+          assert.match(evalCallsByScenario[i].secondScript, /ZREMRANGEBYSCORE/);
+          assert.doesNotMatch(evalCallsByScenario[i].secondScript, /\bZREM\b/);
+          assert.ok(verifyHourlyKey.length > 0);
+        } else {
+          assert.equal(evalCallsByScenario[i].count, 2);
+          assert.match(evalCallsByScenario[i].secondScript, /ZREM/);
+        }
+      }
+    });
+
+    it('rolls back only the reserved attempt member via zrem if verifyEnrollmentOtp throws unexpectedly', async (t) => {
+      // Arrange
+      const warnLogMock = mock.method(Logger.prototype, 'warn', () => undefined);
+      t.after(() => {
+        warnLogMock.mock.restore();
+      });
+
+      const phoneNumber = '09123456789';
+      const expectedVerifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_SECRET);
+      let recordedMember = '';
+      const evalMock = mock.fn<
+        (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
+      >(async (...callArgs) => {
+        const [, , args] = callArgs;
+        recordedMember = String(args[4]);
+        return ['OK', DUMMY_ENROLLMENT_OTP_HASH] as const;
+      });
+      const zremMock = mock.fn(async () => 1);
+      const service = new EnrollmentsService(
+        { eval: evalMock, zrem: zremMock } as unknown as RedisService,
+        createMockAppConfigService() as AppConfigService,
+      );
+      let caughtError: unknown;
+
+      // Act
+      try {
+        await service.verifyChallenge(phoneNumber, null as unknown as string);
+        assert.fail('Expected verifyChallenge to throw');
+      } catch (error) {
+        caughtError = error;
+      }
+
+      // Assert
+      assert.ok(caughtError instanceof TypeError);
+      assert.equal(zremMock.mock.callCount(), 1);
+      assert.deepEqual(zremMock.mock.calls[0].arguments, [expectedVerifyHourlyKey, recordedMember]);
+      assert.equal(warnLogMock.mock.callCount(), 0);
+    });
+
+    it('throws uniform 429 OTP_VERIFY_ATTEMPTS_EXCEEDED without hashing OTP when Lua reports LOCKED or MISSING_LOCKED', async () => {
+      // Arrange
+      const statuses: Array<'LOCKED' | 'MISSING_LOCKED'> = ['LOCKED', 'MISSING_LOCKED'];
+      const caughtErrors: unknown[] = [];
+
+      // Act
+      for (const lockStatus of statuses) {
+        const evalMock = mock.fn(async () => [lockStatus, ''] as const);
+        const zremMock = mock.fn(async () => 0);
+        const service = new EnrollmentsService(
+          { eval: evalMock, zrem: zremMock } as unknown as RedisService,
+          createMockAppConfigService() as AppConfigService,
+        );
+
+        try {
+          await service.verifyChallenge('09123456789', '482910');
+          assert.fail('Expected verifyChallenge to throw AppException');
+        } catch (error) {
+          caughtErrors.push({
+            error,
+            evalCount: evalMock.mock.callCount(),
+            zremCount: zremMock.mock.callCount(),
+          });
+        }
+      }
+
+      // Assert
+      for (const item of caughtErrors as Array<{
+        error: unknown;
+        evalCount: number;
+        zremCount: number;
+      }>) {
+        assert.equal(item.evalCount, 1);
+        assert.equal(item.zremCount, 0);
+        assert.ok(item.error instanceof AppException);
+        assert.equal(item.error.code, 'OTP_VERIFY_ATTEMPTS_EXCEEDED');
+        assert.equal(item.error.getStatus(), HttpStatus.TOO_MANY_REQUESTS);
+        assert.equal(
+          item.error.message,
+          'تعداد تلاش‌های ناموفق برای تایید کد بیش از حد مجاز بوده است؛ لطفاً کمی بعد دوباره تلاش کنید',
+        );
+        assert.equal(item.error.details, undefined);
       }
     });
   });
@@ -418,7 +683,7 @@ describe('EnrollmentsModule unit tests', () => {
       // Arrange
       const debugLogMock = mock.method(Logger.prototype, 'debug', () => undefined);
       t.after(() => debugLogMock.mock.restore());
-      const setNxMock = mock.fn(async () => true);
+      const evalMock = mock.fn(async () => 'OK' as const);
       const setStringMock = mock.fn(async () => undefined);
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [EnrollmentsController],
@@ -426,7 +691,7 @@ describe('EnrollmentsModule unit tests', () => {
           EnrollmentsService,
           {
             provide: RedisService,
-            useValue: { setNx: setNxMock, setString: setStringMock },
+            useValue: { eval: evalMock, setString: setStringMock },
           },
           {
             provide: AppConfigService,
@@ -441,12 +706,23 @@ describe('EnrollmentsModule unit tests', () => {
 
       // Assert
       assert.equal(result, undefined);
-      assert.equal(setNxMock.mock.callCount(), 1);
-      assert.deepEqual(setNxMock.mock.calls[0].arguments, [
+      assert.equal(evalMock.mock.callCount(), 1);
+      const [, keys, args] = evalMock.mock.calls[0].arguments as unknown as [
+        string,
+        string[],
+        Array<string | number>,
+      ];
+      assert.deepEqual(keys, [
         buildEnrollmentChallengeCooldownKey('09123456789', TEST_SECRET),
-        '1',
-        60,
+        buildEnrollmentChallengeHourlyKey('09123456789', TEST_SECRET),
+        buildEnrollmentVerifyHourlyKey('09123456789', TEST_SECRET),
+        buildEnrollmentVerifyMissingKey('09123456789', TEST_SECRET),
       ]);
+      assert.equal(args[0], 60);
+      assert.equal(args[1], 5);
+      assert.equal(args[2], 3600);
+      assert.equal(args[3], 5);
+      assert.equal(args[4], 3600);
       assert.equal(setStringMock.mock.callCount(), 1);
       const [key, otpHash, ttlSeconds] = setStringMock.mock.calls[0].arguments as unknown as [
         string,
@@ -463,20 +739,24 @@ describe('EnrollmentsModule unit tests', () => {
       const phoneNumber = '09123456789';
       const otp = '482910';
       const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
+      const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_SECRET);
+      const verifyMissingKey = buildEnrollmentVerifyMissingKey(phoneNumber, TEST_SECRET);
       const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
-      const getStringMock = mock.fn<(redisKey: string) => Promise<string | null>>(
-        async () => otpHash,
-      );
-      const unlinkIfEqualsMock = mock.fn<
-        (redisKey: string, expectedValue: string) => Promise<boolean>
-      >(async () => true);
+      const evalMock = mock.fn<
+        (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
+      >(async (script) => {
+        if (script.includes("redis.call('ZREM'")) {
+          return 1;
+        }
+        return ['OK', otpHash] as const;
+      });
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [EnrollmentsController],
         providers: [
           EnrollmentsService,
           {
             provide: RedisService,
-            useValue: { getString: getStringMock, unlinkIfEquals: unlinkIfEqualsMock },
+            useValue: { eval: evalMock },
           },
           {
             provide: AppConfigService,
@@ -491,9 +771,17 @@ describe('EnrollmentsModule unit tests', () => {
 
       // Assert
       assert.equal(result, undefined);
-      assert.equal(getStringMock.mock.callCount(), 1);
-      assert.equal(unlinkIfEqualsMock.mock.callCount(), 1);
-      assert.deepEqual(unlinkIfEqualsMock.mock.calls[0].arguments, [key, otpHash]);
+      assert.equal(evalMock.mock.callCount(), 2);
+      assert.deepEqual(evalMock.mock.calls[0].arguments[1], [
+        key,
+        verifyHourlyKey,
+        verifyMissingKey,
+      ]);
+      assert.deepEqual(evalMock.mock.calls[1].arguments[1], [
+        key,
+        verifyHourlyKey,
+        verifyMissingKey,
+      ]);
     });
   });
 });

@@ -2,8 +2,14 @@ import { argon2, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const ENROLLMENT_CHALLENGE_KEY_PREFIX = 'enrollments:challenge:';
 export const ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX = 'enrollments:challenge:cooldown:';
+export const ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX = 'enrollments:challenge:hourly:';
+export const ENROLLMENT_VERIFY_HOURLY_KEY_PREFIX = 'enrollments:verify:hourly:';
+export const ENROLLMENT_VERIFY_MISSING_KEY_PREFIX = 'enrollments:verify:missing:';
 const PHONE_HMAC_DOMAIN = 'enrollments:challenge:phone:';
 const COOLDOWN_HMAC_DOMAIN = 'enrollments:challenge:cooldown:phone:';
+const HOURLY_HMAC_DOMAIN = 'enrollments:challenge:hourly:phone:';
+const VERIFY_HOURLY_HMAC_DOMAIN = 'enrollments:verify:hourly:phone:';
+const VERIFY_MISSING_HMAC_DOMAIN = 'enrollments:verify:missing:phone:';
 
 const ARGON2_VERSION = 19;
 const ARGON2_DEFAULT_MEMORY_KIB = 19_456;
@@ -70,6 +76,33 @@ export function buildEnrollmentChallengeCooldownKey(phoneNumber: string, secret:
   return buildHmacRedisKey(
     ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX,
     COOLDOWN_HMAC_DOMAIN,
+    phoneNumber,
+    secret,
+  );
+}
+
+export function buildEnrollmentChallengeHourlyKey(phoneNumber: string, secret: string): string {
+  return buildHmacRedisKey(
+    ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX,
+    HOURLY_HMAC_DOMAIN,
+    phoneNumber,
+    secret,
+  );
+}
+
+export function buildEnrollmentVerifyHourlyKey(phoneNumber: string, secret: string): string {
+  return buildHmacRedisKey(
+    ENROLLMENT_VERIFY_HOURLY_KEY_PREFIX,
+    VERIFY_HOURLY_HMAC_DOMAIN,
+    phoneNumber,
+    secret,
+  );
+}
+
+export function buildEnrollmentVerifyMissingKey(phoneNumber: string, secret: string): string {
+  return buildHmacRedisKey(
+    ENROLLMENT_VERIFY_MISSING_KEY_PREFIX,
+    VERIFY_MISSING_HMAC_DOMAIN,
     phoneNumber,
     secret,
   );

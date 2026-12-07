@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { RateLimit } from '../common/throttler/rate-limit.decorator';
 import { ApiEndpoint } from '../docs/api-endpoint.decorator';
 import { type EnrollmentChallengeDto, enrollmentChallengeSchema } from './enrollments.schema';
 import { type EnrollmentVerifyDto, enrollmentVerifySchema } from './enrollment-verify.schema';
@@ -13,10 +14,11 @@ export class EnrollmentsController {
 
   @Post('challenge')
   @HttpCode(HttpStatus.OK)
+  @RateLimit({ scope: 'endpoint', short: { limit: 5 }, long: { limit: 20 } })
   @ApiEndpoint({
     summary: 'Create enrollment OTP challenge',
     description:
-      'Validates an Iranian mobile phone number, enforces a 60-second atomic Redis NX cooldown lock before Argon2id hashing, stores a 6-digit OTP challenge in Redis with a 2-minute TTL, and returns 200 OK.',
+      'Validates an Iranian mobile phone number, atomically checks cooldown, hourly challenge quota, and OTP verify lockout in Redis Lua before Argon2id hashing, stores a 6-digit OTP challenge in Redis with a 2-minute TTL, and returns 200 OK.',
     body: enrollmentChallengeSchema,
     response: {
       status: HttpStatus.OK,
@@ -26,7 +28,8 @@ export class EnrollmentsController {
     errors: [
       {
         status: HttpStatus.TOO_MANY_REQUESTS,
-        description: 'Enrollment OTP cooldown is active for this phone number',
+        description:
+          'Endpoint rate limit, challenge cooldown, hourly challenge quota, or failed verification lockout exceeded',
       },
     ],
   })
@@ -38,10 +41,11 @@ export class EnrollmentsController {
 
   @Post('verify')
   @HttpCode(HttpStatus.OK)
+  @RateLimit({ scope: 'endpoint', short: { limit: 5 }, long: { limit: 15 } })
   @ApiEndpoint({
     summary: 'Verify enrollment OTP challenge',
     description:
-      'Validates an Iranian mobile phone number and 6-digit OTP code against the active Redis challenge, consumes it on success, and returns a uniform error if missing, expired, or invalid.',
+      'Atomically checks per-phone OTP verification lockout and active challenge state via Redis Lua before running Argon2id verification, invalidates the challenge and locks both endpoints on repeated failures, consumes the OTP atomically on success, and rejects IP bursts.',
     body: enrollmentVerifySchema,
     response: {
       status: HttpStatus.OK,
@@ -52,6 +56,10 @@ export class EnrollmentsController {
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         description: 'Invalid or expired OTP code',
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit or per-phone failed verification limit exceeded',
       },
     ],
   })
