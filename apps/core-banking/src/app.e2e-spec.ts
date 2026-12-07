@@ -1,5 +1,6 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import {
   Body,
@@ -16,11 +17,14 @@ import {
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import type { FastifyRequest } from 'fastify';
+import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { z } from 'zod';
 import { AppModule } from './app.module';
 import { AppException } from './common/exceptions/app.exception';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe';
+import { REDIS_CLIENT } from './common/redis/redis.constants';
+import { RedisService } from './common/redis/redis.service';
 import type { ApiErrorResponse, ApiSuccessResponse } from './common/result/api-result.types';
 import { ResultMessage } from './common/result/result.decorators';
 import { AppConfigService } from './config/app-config.service';
@@ -102,7 +106,13 @@ function createMockConfigService(overrides: Partial<Env> = {}): {
     REDIS_PORT: 6379,
     REDIS_PASSWORD: undefined,
     REDIS_DB: 0,
-    REDIS_KEY_PREFIX: 'bluebank:',
+    REDIS_KEY_PREFIX: `bluebank:e2e-app-${randomUUID()}:`,
+    THROTTLE_SHORT_TTL_SECONDS: 1,
+    THROTTLE_SHORT_LIMIT: 100,
+    THROTTLE_SHORT_BLOCK_SECONDS: 300,
+    THROTTLE_LONG_TTL_MINUTES: 1,
+    THROTTLE_LONG_LIMIT: 1000,
+    THROTTLE_LONG_BLOCK_SECONDS: 3600,
     ENROLLMENT_CHALLENGE_SECRET: 'bluebank-test-enrollment-challenge-secret-32chars',
     ...overrides,
   };
@@ -175,6 +185,10 @@ describe('HTTP conventions, unified Result pattern, error format, and request ID
     while (apps.length > 0) {
       const app = apps.pop();
       if (app) {
+        const redisClient = app.get<Redis>(REDIS_CLIENT);
+        if (redisClient.status === 'ready') {
+          await app.get(RedisService).delByPattern('throttle:*');
+        }
         await app.close();
       }
     }
@@ -266,7 +280,7 @@ describe('HTTP conventions, unified Result pattern, error format, and request ID
     const untrustedApp = await createE2eApp({ TRUST_PROXY: false, BODY_LIMIT: 512 * 1024 }, [
       VersionedTestController,
     ]);
-    const trustedApp = await createE2eApp({ TRUST_PROXY: true }, [VersionedTestController]);
+    const trustedApp = await createE2eApp({ TRUST_PROXY: 'loopback' }, [VersionedTestController]);
     apps.push(untrustedApp, trustedApp);
 
     // Act

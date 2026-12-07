@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { minutes, seconds, ThrottlerModule } from '@nestjs/throttler';
+import type Redis from 'ioredis';
 import { LoggerModule } from 'nestjs-pino';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
+import { REDIS_CLIENT } from './common/redis/redis.constants';
 import { RedisModule } from './common/redis/redis.module';
 import { ResultInterceptor } from './common/result/result.interceptor';
+import { AppThrottlerGuard } from './common/throttler/app-throttler.guard';
+import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
 import { EnrollmentsModule } from './enrollments/enrollments.module';
@@ -23,6 +28,26 @@ import { createPinoHttpOptions } from './logging/pino.config';
       }),
     }),
     RedisModule,
+    ThrottlerModule.forRootAsync({
+      inject: [AppConfigService, REDIS_CLIENT],
+      useFactory: (config: AppConfigService, redisClient: Redis) => ({
+        throttlers: [
+          {
+            name: 'short',
+            ttl: seconds(config.get('THROTTLE_SHORT_TTL_SECONDS')),
+            limit: config.get('THROTTLE_SHORT_LIMIT'),
+            blockDuration: seconds(config.get('THROTTLE_SHORT_BLOCK_SECONDS')),
+          },
+          {
+            name: 'long',
+            ttl: minutes(config.get('THROTTLE_LONG_TTL_MINUTES')),
+            limit: config.get('THROTTLE_LONG_LIMIT'),
+            blockDuration: seconds(config.get('THROTTLE_LONG_BLOCK_SECONDS')),
+          },
+        ],
+        storage: new RedisThrottlerStorage(redisClient),
+      }),
+    }),
     EnrollmentsModule,
   ],
   controllers: [HealthController],
@@ -34,6 +59,10 @@ import { createPinoHttpOptions } from './logging/pino.config';
     {
       provide: APP_FILTER,
       useClass: GlobalExceptionFilter,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AppThrottlerGuard,
     },
   ],
 })

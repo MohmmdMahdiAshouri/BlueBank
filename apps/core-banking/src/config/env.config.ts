@@ -1,32 +1,105 @@
+import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
-const booleanEnvSchema = z
-  .union([z.boolean(), z.string()])
+const NAMED_TRUST_PROXY_RANGES = new Set(['loopback', 'linklocal', 'uniquelocal']);
+
+function isValidTrustProxyEntry(entry: string): boolean {
+  if (NAMED_TRUST_PROXY_RANGES.has(entry.toLowerCase())) {
+    return true;
+  }
+
+  const slashIndex = entry.indexOf('/');
+  if (slashIndex === -1) {
+    return isIP(entry) !== 0;
+  }
+
+  if (entry.indexOf('/', slashIndex + 1) !== -1) {
+    return false;
+  }
+
+  const ip = entry.slice(0, slashIndex);
+  const prefixText = entry.slice(slashIndex + 1);
+  const ipVersion = isIP(ip);
+  if (ipVersion === 0 || !/^\d+$/.test(prefixText)) {
+    return false;
+  }
+
+  const prefix = Number(prefixText);
+  const maxPrefix = ipVersion === 4 ? 32 : 128;
+  return prefix >= 1 && prefix <= maxPrefix;
+}
+
+const trustProxyEnvSchema = z
+  .union([z.boolean(), z.number(), z.string()])
   .optional()
-  .transform((value, ctx) => {
+  .transform((value, ctx): false | string => {
     if (value === undefined) {
       return false;
     }
 
     if (typeof value === 'boolean') {
-      return value;
+      if (!value) {
+        return false;
+      }
+
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Boolean true is disallowed because trusting all proxies lets clients spoof X-Forwarded-For; set false or a proxy IP/CIDR/range (e.g. "loopback")',
+      });
+      return z.NEVER;
     }
 
-    const normalized = value.trim().toLowerCase();
-    if (normalized === '' || normalized === 'false') {
+    if (typeof value === 'number') {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Numeric hop counts are disallowed (Fastify 5.12.1+ fails closed and trusts no proxy); set false or a proxy IP/CIDR/range (e.g. "loopback")',
+      });
+      return z.NEVER;
+    }
+
+    const trimmed = value.trim();
+    const lowered = trimmed.toLowerCase();
+    if (trimmed === '' || lowered === 'false') {
       return false;
     }
 
-    if (normalized === 'true') {
-      return true;
+    if (lowered === 'true') {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Boolean true is disallowed because trusting all proxies lets clients spoof X-Forwarded-For; set false or a proxy IP/CIDR/range (e.g. "loopback")',
+      });
+      return z.NEVER;
     }
 
-    ctx.addIssue({
-      code: 'custom',
-      message: 'Invalid boolean: expected "true" or "false"',
+    if (/^\d+$/.test(trimmed)) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Numeric hop counts are disallowed (Fastify 5.12.1+ fails closed and trusts no proxy); set false or a proxy IP/CIDR/range (e.g. "loopback")',
+      });
+      return z.NEVER;
+    }
+
+    const entries = trimmed.split(',').map((item) => item.trim());
+    if (entries.some((entry) => entry.length === 0 || !isValidTrustProxyEntry(entry))) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Invalid TRUST_PROXY: expected "false", a named range ("loopback", "linklocal", "uniquelocal"), or a comma-separated list of IP/CIDR entries',
+      });
+      return z.NEVER;
+    }
+
+    const normalizedEntries = entries.map((entry) => {
+      const lower = entry.toLowerCase();
+      return NAMED_TRUST_PROXY_RANGES.has(lower) ? lower : entry;
     });
-    return z.NEVER;
+
+    return normalizedEntries.join(', ');
   });
 
 const corsOriginsSchema = z
@@ -65,6 +138,39 @@ const optionalStringEnvSchema = z
     return trimmed.length > 0 ? trimmed : undefined;
   });
 
+function nonNegativeIntEnvSchema(defaultValue: number) {
+  return z
+    .union([z.number(), z.string()])
+    .optional()
+    .transform((value, ctx): number => {
+      if (value === undefined) {
+        return defaultValue;
+      }
+
+      if (typeof value === 'number') {
+        if (Number.isInteger(value) && value >= 0) {
+          return value;
+        }
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Expected a non-negative integer',
+        });
+        return z.NEVER;
+      }
+
+      const trimmed = value.trim();
+      if (!/^\d+$/.test(trimmed)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Expected a non-negative integer',
+        });
+        return z.NEVER;
+      }
+
+      return Number(trimmed);
+    });
+}
+
 export const logLevelSchema = z.enum([
   'fatal',
   'error',
@@ -88,7 +194,7 @@ export const envSchema = z
     CLIENT_URL: z.url().default('http://localhost:3000'),
     PANEL_URL: z.url().default('http://localhost:3001'),
     CORS_ORIGINS: corsOriginsSchema,
-    TRUST_PROXY: booleanEnvSchema,
+    TRUST_PROXY: trustProxyEnvSchema,
     BODY_LIMIT: z.coerce
       .number()
       .int()
@@ -100,6 +206,12 @@ export const envSchema = z
     REDIS_PASSWORD: optionalStringEnvSchema,
     REDIS_DB: z.coerce.number().int().min(0).default(0),
     REDIS_KEY_PREFIX: z.string().trim().default('bluebank:'),
+    THROTTLE_SHORT_TTL_SECONDS: z.coerce.number().int().min(1).default(1),
+    THROTTLE_SHORT_LIMIT: z.coerce.number().int().min(1).default(10),
+    THROTTLE_SHORT_BLOCK_SECONDS: nonNegativeIntEnvSchema(300),
+    THROTTLE_LONG_TTL_MINUTES: z.coerce.number().int().min(1).default(1),
+    THROTTLE_LONG_LIMIT: z.coerce.number().int().min(1).default(100),
+    THROTTLE_LONG_BLOCK_SECONDS: nonNegativeIntEnvSchema(3600),
     ENROLLMENT_CHALLENGE_SECRET: optionalStringEnvSchema,
   })
   .superRefine((data, ctx) => {

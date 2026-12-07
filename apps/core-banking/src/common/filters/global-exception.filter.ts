@@ -20,6 +20,7 @@ import {
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
+import { ThrottlerException, throttlerMessage } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import { AppException } from '../exceptions/app.exception';
@@ -229,6 +230,26 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           code: exception.code,
           message: exception.message,
           details: exception.details,
+          path,
+          timestamp,
+        }),
+      };
+    }
+
+    if (exception instanceof ThrottlerException) {
+      const statusCode = exception.getStatus();
+      const rawMessage = exception.message.trim();
+      const message =
+        rawMessage.length > 0 && rawMessage !== throttlerMessage
+          ? rawMessage
+          : 'تعداد درخواست‌های شما بیش از حد مجاز است؛ لطفاً کمی بعد دوباره تلاش کنید';
+
+      return {
+        statusCode,
+        body: createErrorEnvelope({
+          statusCode,
+          code: 'RATE_LIMITED',
+          message,
           path,
           timestamp,
         }),

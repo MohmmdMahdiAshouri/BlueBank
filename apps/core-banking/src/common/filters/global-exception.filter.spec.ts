@@ -13,6 +13,7 @@ import {
   type ArgumentsHost,
 } from '@nestjs/common';
 import type { HttpAdapterHost } from '@nestjs/core';
+import { ThrottlerException } from '@nestjs/throttler';
 import { z } from 'zod';
 import { AppException } from '../exceptions/app.exception';
 import { GlobalExceptionFilter, type ApiErrorResponse } from './global-exception.filter';
@@ -112,6 +113,32 @@ describe('GlobalExceptionFilter', () => {
     assert.equal(reply.body.data, null);
     assert.equal(reply.body.error.code, 'INSUFFICIENT_FUNDS');
     assert.deepEqual(reply.body.error.details, { available: 50 });
+  });
+
+  it('formats ThrottlerException into 429 RATE_LIMITED with unified envelope and Persian message', () => {
+    // Arrange
+    const { filter, host, getCapturedReply } = createFilterHarness({
+      url: '/api/v1/enrollments/challenge',
+    });
+    const exception = new ThrottlerException();
+
+    // Act
+    filter.catch(exception, host);
+    const reply = getCapturedReply();
+
+    // Assert
+    assert.ok(reply);
+    assert.equal(reply.statusCode, HttpStatus.TOO_MANY_REQUESTS);
+    assert.equal(reply.body.success, false);
+    assert.equal(reply.body.statusCode, HttpStatus.TOO_MANY_REQUESTS);
+    assert.equal(
+      reply.body.message,
+      'تعداد درخواست‌های شما بیش از حد مجاز است؛ لطفاً کمی بعد دوباره تلاش کنید',
+    );
+    assert.equal(reply.body.data, null);
+    assert.equal(reply.body.error.code, 'RATE_LIMITED');
+    assert.equal('details' in reply.body.error, false);
+    assert.equal(reply.body.path, '/api/v1/enrollments/challenge');
   });
 
   it('formats allowlisted client HttpExceptions and Fastify 4xx body errors', () => {

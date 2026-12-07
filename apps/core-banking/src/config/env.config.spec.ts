@@ -57,6 +57,12 @@ describe('env configuration', () => {
       REDIS_PORT: 6379,
       REDIS_DB: 0,
       REDIS_KEY_PREFIX: 'bluebank:',
+      THROTTLE_SHORT_TTL_SECONDS: 1,
+      THROTTLE_SHORT_LIMIT: 10,
+      THROTTLE_SHORT_BLOCK_SECONDS: 300,
+      THROTTLE_LONG_TTL_MINUTES: 1,
+      THROTTLE_LONG_LIMIT: 100,
+      THROTTLE_LONG_BLOCK_SECONDS: 3600,
       ENROLLMENT_CHALLENGE_SECRET: 'bluebank-dev-enrollment-challenge-secret-change-me',
     });
     assert.equal(parsed.REDIS_PASSWORD, undefined);
@@ -74,13 +80,19 @@ describe('env configuration', () => {
       CLIENT_URL: 'https://app.bluebank.local',
       PANEL_URL: 'https://panel.bluebank.local',
       CORS_ORIGINS: 'https://app.bluebank.local, https://panel.bluebank.local',
-      TRUST_PROXY: 'true',
+      TRUST_PROXY: 'loopback, 10.0.0.0/8',
       BODY_LIMIT: '2097152',
       REDIS_HOST: ' redis.bluebank.internal ',
       REDIS_PORT: '6380',
       REDIS_PASSWORD: ' super-secret ',
       REDIS_DB: '2',
       REDIS_KEY_PREFIX: ' bb: ',
+      THROTTLE_SHORT_TTL_SECONDS: '2',
+      THROTTLE_SHORT_LIMIT: '25',
+      THROTTLE_SHORT_BLOCK_SECONDS: '120',
+      THROTTLE_LONG_TTL_MINUTES: '5',
+      THROTTLE_LONG_LIMIT: '500',
+      THROTTLE_LONG_BLOCK_SECONDS: '7200',
       ENROLLMENT_CHALLENGE_SECRET: '  prod-enrollment-secret-key-with-32-plus-chars  ',
     };
 
@@ -95,7 +107,7 @@ describe('env configuration', () => {
       CLIENT_URL: 'https://app.bluebank.local',
       PANEL_URL: 'https://panel.bluebank.local',
       CORS_ORIGINS: ['https://app.bluebank.local', 'https://panel.bluebank.local'],
-      TRUST_PROXY: true,
+      TRUST_PROXY: 'loopback, 10.0.0.0/8',
       BODY_LIMIT: 2097152,
       LOG_LEVEL: 'info',
       REDIS_HOST: 'redis.bluebank.internal',
@@ -103,6 +115,12 @@ describe('env configuration', () => {
       REDIS_PASSWORD: 'super-secret',
       REDIS_DB: 2,
       REDIS_KEY_PREFIX: 'bb:',
+      THROTTLE_SHORT_TTL_SECONDS: 2,
+      THROTTLE_SHORT_LIMIT: 25,
+      THROTTLE_SHORT_BLOCK_SECONDS: 120,
+      THROTTLE_LONG_TTL_MINUTES: 5,
+      THROTTLE_LONG_LIMIT: 500,
+      THROTTLE_LONG_BLOCK_SECONDS: 7200,
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
     });
   });
@@ -135,15 +153,18 @@ describe('env configuration', () => {
     assert.match(caughtError.message, /- LOG_LEVEL:/);
   });
 
-  it('parses string "false" for TRUST_PROXY as boolean false', () => {
+  it('parses string "false" for TRUST_PROXY as boolean false and normalizes named ranges case-insensitively', () => {
     // Arrange
-    const rawEnv = { TRUST_PROXY: 'false' };
+    const rawFalseEnv = { TRUST_PROXY: 'false' };
+    const rawNamedEnv = { TRUST_PROXY: 'LOOPBACK, UniqueLocal' };
 
     // Act
-    const parsed = validateEnv(rawEnv);
+    const parsedFalse = validateEnv(rawFalseEnv);
+    const parsedNamed = validateEnv(rawNamedEnv);
 
     // Assert
-    assert.equal(parsed.TRUST_PROXY, false);
+    assert.equal(parsedFalse.TRUST_PROXY, false);
+    assert.equal(parsedNamed.TRUST_PROXY, 'loopback, uniquelocal');
   });
 
   it('fails when CORS_ORIGINS is empty in production or contains invalid URLs', () => {
@@ -176,10 +197,16 @@ describe('env configuration', () => {
     assert.match(invalidOriginError.message, /- CORS_ORIGINS:/);
   });
 
-  it('fails with a clear message when TRUST_PROXY or BODY_LIMIT is invalid', () => {
+  it('fails with a clear message when TRUST_PROXY is true, numeric, or invalid, or BODY_LIMIT is invalid', () => {
     // Arrange
     const rawEnv = { TRUST_PROXY: 'yes', BODY_LIMIT: '0' };
+    const trueEnv = { TRUST_PROXY: 'true' };
+    const numericEnv = { TRUST_PROXY: '1' };
+    const numericLiteralEnv = { TRUST_PROXY: 1 };
     let caughtError: unknown;
+    let trueError: unknown;
+    let numericError: unknown;
+    let numericLiteralError: unknown;
 
     // Act
     try {
@@ -187,11 +214,61 @@ describe('env configuration', () => {
     } catch (error) {
       caughtError = error;
     }
+    try {
+      validateEnv(trueEnv);
+    } catch (error) {
+      trueError = error;
+    }
+    try {
+      validateEnv(numericEnv);
+    } catch (error) {
+      numericError = error;
+    }
+    try {
+      validateEnv(numericLiteralEnv);
+    } catch (error) {
+      numericLiteralError = error;
+    }
 
     // Assert
     assert.ok(caughtError instanceof Error);
     assert.match(caughtError.message, /- TRUST_PROXY:/);
     assert.match(caughtError.message, /- BODY_LIMIT:/);
+    assert.ok(trueError instanceof Error);
+    assert.match(trueError.message, /- TRUST_PROXY:/);
+    assert.ok(numericError instanceof Error);
+    assert.match(numericError.message, /- TRUST_PROXY:/);
+    assert.ok(numericLiteralError instanceof Error);
+    assert.match(numericLiteralError.message, /- TRUST_PROXY:/);
+  });
+
+  it('rejects non-positive or non-integer throttle configuration values', () => {
+    // Arrange
+    const invalidThrottleEnv = {
+      THROTTLE_SHORT_TTL_SECONDS: '0',
+      THROTTLE_SHORT_LIMIT: '-5',
+      THROTTLE_SHORT_BLOCK_SECONDS: '',
+      THROTTLE_LONG_TTL_MINUTES: '1.5',
+      THROTTLE_LONG_LIMIT: 'abc',
+      THROTTLE_LONG_BLOCK_SECONDS: '-1',
+    };
+    let caughtError: unknown;
+
+    // Act
+    try {
+      validateEnv(invalidThrottleEnv);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    // Assert
+    assert.ok(caughtError instanceof Error);
+    assert.match(caughtError.message, /- THROTTLE_SHORT_TTL_SECONDS:/);
+    assert.match(caughtError.message, /- THROTTLE_SHORT_LIMIT:/);
+    assert.match(caughtError.message, /- THROTTLE_SHORT_BLOCK_SECONDS:/);
+    assert.match(caughtError.message, /- THROTTLE_LONG_TTL_MINUTES:/);
+    assert.match(caughtError.message, /- THROTTLE_LONG_LIMIT:/);
+    assert.match(caughtError.message, /- THROTTLE_LONG_BLOCK_SECONDS:/);
   });
 
   it('fails with a clear message when PORT is invalid', () => {
@@ -367,7 +444,7 @@ describe('env configuration', () => {
     const host: string = consumer.appConfig.get('HOST');
     const nodeEnv: 'development' | 'production' = consumer.appConfig.get('NODE_ENV');
     const corsOrigins: string[] = consumer.appConfig.get('CORS_ORIGINS');
-    const trustProxy: boolean = consumer.appConfig.get('TRUST_PROXY');
+    const trustProxy: false | string = consumer.appConfig.get('TRUST_PROXY');
     const inferredPort: number = consumer.configService.get('PORT', {
       infer: true,
     });
@@ -378,7 +455,7 @@ describe('env configuration', () => {
     assert.ok(host.length > 0);
     assert.ok(nodeEnv === 'development' || nodeEnv === 'production');
     assert.ok(Array.isArray(corsOrigins));
-    assert.equal(typeof trustProxy, 'boolean');
+    assert.ok(trustProxy === false || typeof trustProxy === 'string');
     assert.equal(inferredPort, port);
 
     await moduleRef.close();

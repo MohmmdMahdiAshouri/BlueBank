@@ -28,6 +28,12 @@ function createMockConfigService(): {
     REDIS_PASSWORD: undefined,
     REDIS_DB: 0,
     REDIS_KEY_PREFIX: 'bluebank:',
+    THROTTLE_SHORT_TTL_SECONDS: 1,
+    THROTTLE_SHORT_LIMIT: 10,
+    THROTTLE_SHORT_BLOCK_SECONDS: 300,
+    THROTTLE_LONG_TTL_MINUTES: 1,
+    THROTTLE_LONG_LIMIT: 100,
+    THROTTLE_LONG_BLOCK_SECONDS: 3600,
     ENROLLMENT_CHALLENGE_SECRET: 'bluebank-test-enrollment-challenge-secret-32chars',
   };
 
