@@ -486,3 +486,62 @@
 - **دو رفت‌وبرگشت شبکه به Redis در مسیر موفق تایید (`GET` و `EVAL`)**: به دلیل اجرای `Argon2id` در Node.js، حذف اتمیک نیازمند ارسال هش خوانده‌شده به اسکریپت Lua پس از اعتبارسنجی است که سربار شبکه آن در برابر ~۴۰ میلی‌ثانیه پردازش `Argon2id` ناچیز است.
 - **نیاز به پشتیبانی `eval` در تست‌های Mock ردیس**: تست‌های E2E با کلاینت حافظه‌ای باید متد `eval` را برای شبیه‌سازی رفتار اسکریپت Lua پیاده‌سازی کنند.
 - **ارسال متن اسکریپت با `EVAL`**: با توجه به کوتاه‌بودن اسکریپت فعلی، استفاده از `EVAL` ساده و بی‌نیاز از مدیریت کش `NOSCRIPT` است؛ در صورت افزایش تعداد یا حجم اسکریپت‌های Lua در آینده، می‌توان از `EVALSHA` یا `defineCommand` استفاده کرد.
+
+---
+
+## ADR 0011: محدودسازی نرخ سراسری توزیع‌شده (Global Rate Limiting) با `@nestjs/throttler`، الگوریتم تک‌کلیدی GCRA + Lockout در Redis Lua و سخت‌گیری `TRUST_PROXY` در Fastify 5
+
+- **وضعیت**: پذیرفته‌شده (Accepted)
+- **تاریخ**: ۲۰۲۶-۱۲-۰۶
+- **ذینفعان**: تیم بک‌اند، مهندسی امنیت، زیرساخت و DevOps، QA
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+در سرویس `core-banking` (که به‌صورت چندنمونه‌ای پشت Reverse Proxy اجرا می‌شود)، نبود یک لایه ایمنی سراسری توزیع‌شده بر پایه IP چالش‌های زیر را ایجاد می‌کرد:
+
+1. **ناکارآمدی شمارنده درون‌حافظه‌ای (In-Memory)**: ذخیره‌سازی پیش‌فرض `@nestjs/throttler` در حافظه هر پروسه باعث می‌شود با اجرای `N` نمونه سرویس، سقف واقعی به `N × limit` برسد و با هر ری‌استارت شمارنده‌ها صفر شوند.
+2. **ناسازگاری پکیج ذخیره‌ساز ردیس آماده با NestJS 12**: بررسی `peerDependencies` پکیج `@nest-lab/throttler-storage-redis@1.2.0` نشان داد که تنها تا NestJS `^11.0.0` را پشتیبانی می‌کند و با نسخه `^12.6.0` پروژه ناسازگار است.
+3. **پدیده Burst در مرز پنجره ثابت و نیاز به محرومیت سخت (Strict Lockout)**: در پنجره ثابت (Fixed Window)، کلاینت می‌تواند در مرز دو ثانیه متوالی تا دو برابر سقف مجاز درخواست ارسال کند؛ همچنین در سیاست امنیتی سرویس لازم است در صورت عبور از سقف کوتاه‌مدت یا بلندمدت، IP متخلف برای مدتی مشخص از ارسال درخواست به **تمام مسیرهای API** محروم شود.
+4. **خطاهای رایج تشخیص IP کلاینت در Fastify 5.12+**:
+   - در Fastify، مقدار `request.ips[0]` آدرس پروکسی نزدیک‌ترین hop است نه کلاینت واقعی.
+   - از نسخه Fastify `5.12.1+` به بعد، پاس‌دادن عدد (تعداد hop مثل `1`) به `trustProxy` به‌صورت Fail-Closed عمل کرده و به هیچ پروکسی اعتماد نمی‌کند؛ همچنین `trustProxy: true` امکان جعل هدر `X-Forwarded-For` را به هر کلاینت می‌دهد.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+تصمیم گرفته شد لایه محدودسازی نرخ سراسری با `@nestjs/throttler` (`^6.8.0`) روی Redis مشترک به شکل زیر پیاده‌سازی شود (به‌عنوان لایه ایمنی درشت‌دانه بر پایه IP، بدون جایگزینی محدودیت‌های دامنه‌ای OTP بر پایه شماره موبایل/دستگاه):
+
+1. **پیاده‌سازی `RedisThrottlerStorage` با اسکریپت تک‌کلیدی اتمیک GCRA + Hard Lockout در Lua**:
+   - کلاس `RedisThrottlerStorage` در [redis-throttler.storage.ts](apps/core-banking/src/common/throttler/redis-throttler.storage.ts) با تزریق مستقیم کلاینت موجود `REDIS_CLIENT` (`ioredis`) از طریق `ThrottlerModule.forRootAsync` در [app.module.ts](apps/core-banking/src/app.module.ts) بدون باز کردن اتصال جدید متصل شد.
+   - برای جلوگیری از `CROSSSLOT` در Redis Cluster، ناهماهنگی TTL بین کلید شمارنده و کلید قفل، و حذف burst دو برابری مرز پنجره، از **یک کلید واحد** (`bluebank:throttle:<throttlerName>:<hash>`) با قالب `<tatUs>:<blockedUntilUs>` استفاده شد.
+   - زمان مرجع با `redis.call('TIME')` از سرور Redis با دقت میکروثانیه خوانده می‌شود تا اختلاف ساعت بین نودهای Node.js تاثیری نداشته باشد و با یک `SET ... PX` اتمیک ذخیره می‌شود.
+   - در صورت خطا یا قطعی Redis، هیچ fallback به حافظه محلی وجود ندارد؛ خطا با `Logger.error` ثبت و بازپرتاب می‌شود تا به همان شکل سایر قابلیت‌های وابسته به Redis به `500 INTERNAL_ERROR` بدون افشای جزئیات داخلی نگاشت شود.
+2. **کلیدگذاری Global per-IP، دو آستانه نام‌گذاری‌شده و هدرهای استاندارد HTTP**:
+   - گارد `AppThrottlerGuard` در [app-throttler.guard.ts](apps/core-banking/src/common/throttler/app-throttler.guard.ts) به‌عنوان `APP_GUARD` ثبت شد و با بازنویسی `generateKey` (هش `sha256` از `global-<throttlerName>-<ip>`) سهمیه مشترک را در کل API برای هر IP اعمال می‌کند.
+   - دو محدودکننده با کمک‌تابع‌های `seconds()` و `minutes()` از تنظیمات Zod در [env.config.ts](apps/core-banking/src/config/env.config.ts) پیکربندی شدند:
+     - `short`: `10` درخواست در `1` ثانیه (`THROTTLE_SHORT_TTL_SECONDS=1`, `THROTTLE_SHORT_LIMIT=10`) با محرومیت **۵ دقیقه‌ای** (`THROTTLE_SHORT_BLOCK_SECONDS=300`).
+     - `long`: `100` درخواست در `1` دقیقه (`THROTTLE_LONG_TTL_MINUTES=1`, `THROTTLE_LONG_LIMIT=100`) با محرومیت **۱ ساعته** (`THROTTLE_LONG_BLOCK_SECONDS=3600`).
+   - در `HealthController` ([health.controller.ts](apps/core-banking/src/health.controller.ts)) دکوریتور `@SkipThrottle({ short: true, long: true })` قرار داده شد تا بررسی سلامت هرگز محدود نشود.
+   - هنگام رد درخواست (`429`)، `AppThrottlerGuard` هدرهای استاندارد `Retry-After`، `X-RateLimit-Limit`، `X-RateLimit-Remaining: 0` و `X-RateLimit-Reset` را در کنار هدرهای نام‌گذاری‌شده حفظ می‌کند و `GlobalExceptionFilter` در [global-exception.filter.ts](apps/core-banking/src/common/filters/global-exception.filter.ts) خطای `ThrottlerException` را در قالب یکپارچه `ApiErrorResponse` با کد پایدار `RATE_LIMITED` و پیام فارسی بازمی‌گرداند.
+3. **سخت‌گیری اعتبارسنجی `TRUST_PROXY` و حفظ ردیابی `request.ip`**:
+   - ردیاب پیش‌فرض `ThrottlerGuard` مبتنی بر `request.ip` حفظ شد.
+   - اسکیما در [env.config.ts](apps/core-banking/src/config/env.config.ts) مقدار `true` و شمارنده‌های عددی hop را رد می‌کند و تنها `false` یا فهرست صریح IP / CIDR / رنج‌های نام‌گذاری‌شده Fastify (`loopback` در محیط توسعه) را می‌پذیرد.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **سهمیه یکپارچه میان چند نمونه بک‌اند**: تمام نمونه‌های `core-banking` وضعیت مشترک را به‌صورت اتمیک از Redis می‌خوانند و به‌روزرسانی می‌کنند.
+- **حذف burst مرزی و قفل متقاطع سراسری**: ترکیب GCRA با قفل‌شدن تک‌کلیدی ۵ دقیقه‌ای (`short`) و ۱ ساعته (`long`) مانع سوءاستفاده از تغییر مسیر یا ارسال در مرز ثانیه/دقیقه می‌شود و در Redis Cluster نیز با یک کلید بدون خطا کار می‌کند.
+- **حفاظت در برابر جعل IP**: رد کردن `TRUST_PROXY=true` و مقادیر عددی در زمان استارتاپ مانع دور زدن Rate Limit با هدر جعلی `X-Forwarded-For` می‌شود.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **سیاست Fail-Closed در زمان قطعی Redis**: در نبود Redis، تمام مسیرهای غیرمعاف با `500 INTERNAL_ERROR` شکست می‌خورند تا محدودیت ایمنی در سطح کلاستر دور زده نشود؛ بنابراین پایش سلامت و دسترسی‌پذیری Redis حیاتی است.
+- **ریسک مشترک بودن IP در شبکه‌های CGNAT / سازمانی**: با توجه به کلیدگذاری بر پایه IP، کاربران واقعی پشت یک NAT مشترک در یک بازه پرترافیک ممکن است سهمیه یکدیگر را مصرف کنند و در آینده برای مسیرهای احرازشده می‌توان از شناسه کاربر (`userId`) در کنار IP استفاده کرد.
+- **ارسال اسکریپت با `EVAL`**: در ترافیک فعلی اجرای تک‌فراخوانی `EVAL` ساده و شفاف است؛ در صورت رشد چشمگیر بار می‌توان در آینده به `EVALSHA` / `defineCommand` در `ioredis` ارتقا داد.
