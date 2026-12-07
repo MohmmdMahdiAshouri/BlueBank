@@ -29,6 +29,7 @@ interface MockRedisClient extends EventEmitter {
   unlink: ReturnType<typeof mock.fn<(...keys: string[]) => Promise<number>>>;
   exists: ReturnType<typeof mock.fn<(key: string) => Promise<number>>>;
   eval: ReturnType<typeof mock.fn<(...args: unknown[]) => Promise<unknown>>>;
+  zrem: ReturnType<typeof mock.fn<(key: string, ...members: string[]) => Promise<number>>>;
   scanStream: ReturnType<typeof mock.fn<(options?: ScanStreamOptions) => Readable>>;
   pipeline: ReturnType<typeof mock.fn<() => MockRedisPipeline>>;
   quit: ReturnType<typeof mock.fn<() => Promise<'OK'>>>;
@@ -71,6 +72,7 @@ function createMockRedisClient(
     unlink: mock.fn(async () => 0),
     exists: mock.fn(async () => 0),
     eval: mock.fn(async () => 0),
+    zrem: mock.fn(async () => 0),
     scanStream: mock.fn(() => Readable.from([])),
     pipeline: mock.fn(() => createMockRedisPipeline()),
     quit: mock.fn(async () => {
@@ -109,6 +111,12 @@ function createMockAppConfigService(overrides: Partial<Env> = {}): {
     REDIS_PASSWORD: undefined,
     REDIS_DB: 0,
     REDIS_KEY_PREFIX: 'bluebank:',
+    THROTTLE_SHORT_TTL_SECONDS: 1,
+    THROTTLE_SHORT_LIMIT: 10,
+    THROTTLE_SHORT_BLOCK_SECONDS: 300,
+    THROTTLE_LONG_TTL_MINUTES: 1,
+    THROTTLE_LONG_LIMIT: 100,
+    THROTTLE_LONG_BLOCK_SECONDS: 3600,
     ENROLLMENT_CHALLENGE_SECRET: 'bluebank-test-enrollment-challenge-secret-32chars',
     ...overrides,
   };
@@ -617,6 +625,57 @@ describe('RedisModule and RedisService', () => {
       assert.equal(numKeys, 1);
       assert.equal(keyArg, 'enrollments:challenge:abc');
       assert.equal(expectedArg, 'hash-1');
+    });
+
+    it('forwards script, key count, keys, and arguments to Redis eval', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      mockClient.eval.mock.mockImplementation(async () => 'OK');
+
+      // Act
+      const result = await service.eval<string>(
+        'return KEYS[1] .. ARGV[1]',
+        ['k1', 'k2'],
+        [60, 'member-1'],
+      );
+
+      // Assert
+      assert.equal(result, 'OK');
+      assert.equal(mockClient.eval.mock.callCount(), 1);
+      assert.deepEqual(mockClient.eval.mock.calls[0].arguments, [
+        'return KEYS[1] .. ARGV[1]',
+        2,
+        'k1',
+        'k2',
+        60,
+        'member-1',
+      ]);
+    });
+
+    it('removes sorted-set members with zrem and skips empty member lists', async () => {
+      // Arrange
+      const { mockClient, asRedis } = createMockRedisClient();
+      const service = new RedisService(asRedis);
+      mockClient.zrem.mock.mockImplementation(async () => 2);
+
+      // Act
+      const emptyCount = await service.zrem('enrollments:challenge:hourly:abc');
+      const removedCount = await service.zrem(
+        'enrollments:challenge:hourly:abc',
+        'member-1',
+        'member-2',
+      );
+
+      // Assert
+      assert.equal(emptyCount, 0);
+      assert.equal(removedCount, 2);
+      assert.equal(mockClient.zrem.mock.callCount(), 1);
+      assert.deepEqual(mockClient.zrem.mock.calls[0].arguments, [
+        'enrollments:challenge:hourly:abc',
+        'member-1',
+        'member-2',
+      ]);
     });
   });
 });

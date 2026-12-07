@@ -140,4 +140,20 @@ export class RedisService {
     const result = await this.client.eval(COMPARE_AND_UNLINK_SCRIPT, 1, key, expectedValue);
     return Number(result) === 1;
   }
+
+  async eval<T = unknown>(
+    script: string,
+    keys: readonly string[],
+    args: readonly (string | number)[] = [],
+  ): Promise<T> {
+    return (await this.client.eval(script, keys.length, ...keys, ...args)) as T;
+  }
+
+  async zrem(key: string, ...members: string[]): Promise<number> {
+    if (!members.length) {
+      return 0;
+    }
+
+    return this.client.zrem(key, ...members);
+  }
 }
