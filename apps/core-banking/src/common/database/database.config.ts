@@ -4,6 +4,8 @@ import type { MikroOrmModuleOptions } from '@mikro-orm/nestjs';
 import { PostgreSqlDriver, type Options as PostgreSqlOptions } from '@mikro-orm/postgresql';
 
 const APP_ROOT = resolve(__dirname, '../../..');
+const PG_CONNECTION_TIMEOUT_MS = 2000;
+const PG_QUERY_TIMEOUT_MS = 5000;
 
 function createBaseMikroOrmOptions(clientUrl: string): PostgreSqlOptions {
   return {
@@ -20,15 +22,24 @@ function createBaseMikroOrmOptions(clientUrl: string): PostgreSqlOptions {
     },
     ensureDatabase: false,
     ensureIndexes: false,
+    driverOptions: {
+      connectionTimeoutMillis: PG_CONNECTION_TIMEOUT_MS,
+    },
   };
 }
 
 export function createMikroOrmModuleOptions(
   clientUrl: string,
 ): MikroOrmModuleOptions<PostgreSqlDriver> {
+  const baseOptions = createBaseMikroOrmOptions(clientUrl);
+
   return {
-    ...createBaseMikroOrmOptions(clientUrl),
+    ...baseOptions,
     autoLoadEntities: true,
+    driverOptions: {
+      ...baseOptions.driverOptions,
+      query_timeout: PG_QUERY_TIMEOUT_MS,
+    },
   };
 }
 

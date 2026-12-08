@@ -31,6 +31,10 @@ describe('Database configuration and DatabaseService', () => {
     });
     assert.equal(moduleOptions.ensureDatabase, false);
     assert.equal(moduleOptions.ensureIndexes, false);
+    assert.deepEqual(moduleOptions.driverOptions, {
+      connectionTimeoutMillis: 2000,
+      query_timeout: 5000,
+    });
 
     assert.equal(cliOptions.driver, PostgreSqlDriver);
     assert.equal(cliOptions.clientUrl, clientUrl);
@@ -41,6 +45,9 @@ describe('Database configuration and DatabaseService', () => {
     assert.deepEqual(cliOptions.migrations, moduleOptions.migrations);
     assert.equal(cliOptions.ensureDatabase, false);
     assert.equal(cliOptions.ensureIndexes, false);
+    assert.deepEqual(cliOptions.driverOptions, {
+      connectionTimeoutMillis: 2000,
+    });
   });
 
   it('verifyConnection connects, verifies connection, and returns true when PostgreSQL is reachable', async () => {
