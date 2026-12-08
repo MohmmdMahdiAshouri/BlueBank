@@ -102,6 +102,7 @@ function createMockConfigService(overrides: Partial<Env> = {}): {
     TRUST_PROXY: false,
     BODY_LIMIT: 1024 * 1024,
     LOG_LEVEL: 'silent',
+    DATABASE_URL: 'postgresql://bluebank:bluebank@localhost:5432/bluebank',
     REDIS_HOST: 'localhost',
     REDIS_PORT: 6379,
     REDIS_PASSWORD: undefined,
@@ -214,6 +215,7 @@ describe('HTTP conventions, unified Result pattern, error format, and request ID
     assert.equal(body.error, null);
     assert.equal(body.path, '/health');
     assert.equal(body.data.status, 'ok');
+    assert.equal(body.data.database, 'up');
     assert.ok(!Number.isNaN(Date.parse(body.data.timestamp)));
     assert.ok(!Number.isNaN(Date.parse(body.timestamp)));
     assert.equal(prefixedHealthRes.statusCode, 404);

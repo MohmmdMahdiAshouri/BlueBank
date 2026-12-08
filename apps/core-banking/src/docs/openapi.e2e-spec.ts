@@ -23,6 +23,7 @@ function createMockConfigService(): {
     TRUST_PROXY: false,
     BODY_LIMIT: 1024 * 1024,
     LOG_LEVEL: 'silent',
+    DATABASE_URL: 'postgresql://bluebank:bluebank@localhost:5432/bluebank',
     REDIS_HOST: 'localhost',
     REDIS_PORT: 6379,
     REDIS_PASSWORD: undefined,
@@ -115,6 +116,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.ok(healthGet?.responses['200']);
     assert.equal(healthGet?.responses['400'], undefined);
     assert.ok(healthGet?.responses['500']);
+    assert.ok(healthGet?.responses['503']);
     assert.equal(spec.paths['/api/v1/enrollments/otp'], undefined);
     assert.ok(challengePost?.requestBody);
     assert.ok(challenge200);
