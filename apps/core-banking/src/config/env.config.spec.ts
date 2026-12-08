@@ -8,7 +8,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { AppConfigModule } from './app-config.module';
 import { AppConfigService } from './app-config.service';
-import { Env, getEnvFilePaths, validateEnv } from './env.config';
+import { Env, getEnvFilePaths, loadEnv, validateEnv } from './env.config';
 
 @Injectable()
 class ConsumerService {
@@ -53,6 +53,7 @@ describe('env configuration', () => {
       TRUST_PROXY: false,
       BODY_LIMIT: 1024 * 1024,
       LOG_LEVEL: 'debug',
+      DATABASE_URL: 'postgresql://bluebank:bluebank@localhost:5432/bluebank',
       REDIS_HOST: 'localhost',
       REDIS_PORT: 6379,
       REDIS_DB: 0,
@@ -82,6 +83,7 @@ describe('env configuration', () => {
       CORS_ORIGINS: 'https://app.bluebank.local, https://panel.bluebank.local',
       TRUST_PROXY: 'loopback, 10.0.0.0/8',
       BODY_LIMIT: '2097152',
+      DATABASE_URL: '  postgres://prod_user:secret@db.bluebank.internal:5432/core_banking  ',
       REDIS_HOST: ' redis.bluebank.internal ',
       REDIS_PORT: '6380',
       REDIS_PASSWORD: ' super-secret ',
@@ -110,6 +112,7 @@ describe('env configuration', () => {
       TRUST_PROXY: 'loopback, 10.0.0.0/8',
       BODY_LIMIT: 2097152,
       LOG_LEVEL: 'info',
+      DATABASE_URL: 'postgres://prod_user:secret@db.bluebank.internal:5432/core_banking',
       REDIS_HOST: 'redis.bluebank.internal',
       REDIS_PORT: 6380,
       REDIS_PASSWORD: 'super-secret',
@@ -131,6 +134,7 @@ describe('env configuration', () => {
     const validProdOverride = {
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://app.bluebank.local',
+      DATABASE_URL: 'postgresql://prod_user:secret@db.bluebank.internal:5432/core_banking',
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
       LOG_LEVEL: 'debug',
     };
@@ -545,5 +549,76 @@ describe('env configuration', () => {
     assert.match(missingProdError.message, /- ENROLLMENT_CHALLENGE_SECRET:/);
     assert.ok(shortDevError instanceof Error);
     assert.match(shortDevError.message, /- ENROLLMENT_CHALLENGE_SECRET:/);
+  });
+
+  it('requires DATABASE_URL in production and rejects invalid schemes, malformed URLs, or missing database names', () => {
+    // Arrange
+    const missingProdDatabase = {
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://app.bluebank.local',
+      ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
+    };
+    const invalidUrl = { DATABASE_URL: 'not-a-valid-url' };
+    const wrongScheme = { DATABASE_URL: 'http://localhost:5432/bluebank' };
+    const missingDbName = { DATABASE_URL: 'postgresql://bluebank:bluebank@localhost:5432/' };
+    let missingProdError: unknown;
+    let invalidUrlError: unknown;
+    let wrongSchemeError: unknown;
+    let missingDbNameError: unknown;
+
+    // Act
+    try {
+      validateEnv(missingProdDatabase);
+    } catch (error) {
+      missingProdError = error;
+    }
+    try {
+      validateEnv(invalidUrl);
+    } catch (error) {
+      invalidUrlError = error;
+    }
+    try {
+      validateEnv(wrongScheme);
+    } catch (error) {
+      wrongSchemeError = error;
+    }
+    try {
+      validateEnv(missingDbName);
+    } catch (error) {
+      missingDbNameError = error;
+    }
+
+    // Assert
+    assert.ok(missingProdError instanceof Error);
+    assert.match(missingProdError.message, /- DATABASE_URL:/);
+    assert.ok(invalidUrlError instanceof Error);
+    assert.match(invalidUrlError.message, /- DATABASE_URL:/);
+    assert.ok(wrongSchemeError instanceof Error);
+    assert.match(wrongSchemeError.message, /- DATABASE_URL:/);
+    assert.ok(missingDbNameError instanceof Error);
+    assert.match(missingDbNameError.message, /- DATABASE_URL:/);
+  });
+
+  it('loads and validates env files in precedence order via loadEnv', () => {
+    // Arrange
+    const dir = mkdtempSync(join(tmpdir(), 'core-banking-load-env-'));
+    tempDirs.push(dir);
+    writeFileSync(
+      join(dir, '.env'),
+      'DATABASE_URL=postgresql://u:p@localhost:5432/base_db\nPORT=4001\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(dir, '.env.development'),
+      'DATABASE_URL=postgresql://u:p@localhost:5432/dev_db\n',
+      'utf8',
+    );
+
+    // Act
+    const loaded = loadEnv('development', dir, dir, {});
+
+    // Assert
+    assert.equal(loaded.DATABASE_URL, 'postgresql://u:p@localhost:5432/dev_db');
+    assert.equal(loaded.PORT, 4001);
   });
 });

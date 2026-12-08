@@ -1,5 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 import { z } from 'zod';
 
 const NAMED_TRUST_PROXY_RANGES = new Set(['loopback', 'linklocal', 'uniquelocal']);
@@ -185,6 +187,30 @@ export type LogLevel = z.infer<typeof logLevelSchema>;
 
 const DEV_DEFAULT_ENROLLMENT_CHALLENGE_SECRET =
   'bluebank-dev-enrollment-challenge-secret-change-me';
+const DEV_DEFAULT_DATABASE_URL = 'postgresql://bluebank:bluebank@localhost:5432/bluebank';
+
+function validateDatabaseUrl(value: string): string | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return 'DATABASE_URL must be a valid PostgreSQL connection URL';
+  }
+
+  if (parsed.protocol !== 'postgresql:' && parsed.protocol !== 'postgres:') {
+    return 'DATABASE_URL must use the postgresql:// or postgres:// scheme';
+  }
+
+  if (!parsed.hostname) {
+    return 'DATABASE_URL must include a database host';
+  }
+
+  if (!parsed.pathname || parsed.pathname === '/') {
+    return 'DATABASE_URL must include a database name';
+  }
+
+  return undefined;
+}
 
 export const envSchema = z
   .object({
@@ -201,6 +227,7 @@ export const envSchema = z
       .min(1)
       .default(1024 * 1024),
     LOG_LEVEL: logLevelSchema.optional(),
+    DATABASE_URL: optionalStringEnvSchema,
     REDIS_HOST: z.string().trim().min(1).default('localhost'),
     REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6379),
     REDIS_PASSWORD: optionalStringEnvSchema,
@@ -224,6 +251,23 @@ export const envSchema = z
       });
     }
 
+    if (data.DATABASE_URL !== undefined) {
+      const databaseUrlError = validateDatabaseUrl(data.DATABASE_URL);
+      if (databaseUrlError) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DATABASE_URL'],
+          message: databaseUrlError,
+        });
+      }
+    } else if (data.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATABASE_URL'],
+        message: 'DATABASE_URL is required in production',
+      });
+    }
+
     if (data.ENROLLMENT_CHALLENGE_SECRET !== undefined) {
       if (data.ENROLLMENT_CHALLENGE_SECRET.length < 32) {
         ctx.addIssue({
@@ -244,6 +288,7 @@ export const envSchema = z
   .transform((data) => ({
     ...data,
     LOG_LEVEL: data.LOG_LEVEL ?? (data.NODE_ENV === 'development' ? 'debug' : 'info'),
+    DATABASE_URL: data.DATABASE_URL ?? DEV_DEFAULT_DATABASE_URL,
     ENROLLMENT_CHALLENGE_SECRET:
       data.ENROLLMENT_CHALLENGE_SECRET ?? DEV_DEFAULT_ENROLLMENT_CHALLENGE_SECRET,
   }));
@@ -290,4 +335,33 @@ export function validateEnv(config: Record<string, unknown>): Env {
   }
 
   return result.data;
+}
+
+/**
+ * Loads and validates environment variables from the ordered `.env` files
+ * overlaid with `process.env`, for non-DI entrypoints such as the MikroORM CLI.
+ */
+export function loadEnv(
+  nodeEnv: string = process.env.NODE_ENV || 'development',
+  cwd: string = process.cwd(),
+  appRoot: string = resolve(__dirname, '../..'),
+  envOverrides: Record<string, unknown> = process.env,
+): Env {
+  const fileValues: Record<string, string | undefined> = {};
+  const paths = getEnvFilePaths(nodeEnv, cwd, appRoot);
+
+  for (let index = paths.length - 1; index >= 0; index -= 1) {
+    const filePath = paths[index];
+    if (!existsSync(filePath)) {
+      continue;
+    }
+
+    const parsed = parseEnv(readFileSync(filePath, 'utf8'));
+    Object.assign(fileValues, parsed);
+  }
+
+  return validateEnv({
+    ...fileValues,
+    ...envOverrides,
+  });
 }

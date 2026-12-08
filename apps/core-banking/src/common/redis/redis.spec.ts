@@ -106,6 +106,7 @@ function createMockAppConfigService(overrides: Partial<Env> = {}): {
     TRUST_PROXY: false,
     BODY_LIMIT: 1024 * 1024,
     LOG_LEVEL: 'silent',
+    DATABASE_URL: 'postgresql://bluebank:bluebank@localhost:5432/bluebank',
     REDIS_HOST: '127.0.0.1',
     REDIS_PORT: 6380,
     REDIS_PASSWORD: undefined,
