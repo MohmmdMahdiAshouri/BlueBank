@@ -4,6 +4,7 @@ import { minutes, seconds, ThrottlerModule } from '@nestjs/throttler';
 import type Redis from 'ioredis';
 import { LoggerModule } from 'nestjs-pino';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
+import { DatabaseModule } from './common/database/database.module';
 import { REDIS_CLIENT } from './common/redis/redis.constants';
 import { RedisModule } from './common/redis/redis.module';
 import { ResultInterceptor } from './common/result/result.interceptor';
@@ -28,6 +29,7 @@ import { createPinoHttpOptions } from './logging/pino.config';
       }),
     }),
     RedisModule,
+    DatabaseModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfigService, REDIS_CLIENT],
       useFactory: (config: AppConfigService, redisClient: Redis) => ({
