@@ -10,7 +10,7 @@ export function toAsciiDigits(value: string): string {
 
 export const iranianMobileSchema = z
   .string({
-    error: 'Phone number is required and must be a string',
+    error: 'شماره موبایل الزامی است و باید به صورت رشته ارسال شود',
   })
   .trim()
   .transform((value, ctx) => {
@@ -20,7 +20,7 @@ export const iranianMobileSchema = z
     if (!match) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Phone number must be a valid Iranian mobile number',
+        message: 'شماره موبایل باید یک شماره همراه معتبر ایرانی باشد',
       });
       return z.NEVER;
     }

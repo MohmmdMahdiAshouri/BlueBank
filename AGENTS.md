@@ -40,6 +40,36 @@ Every autonomous coding agent working in this repository must strictly adhere to
 
 ---
 
+## Code Flow & Control Structure: Guard Clauses & Happy Path Last
+
+All methods and functions across the codebase must follow the **Guard Clauses & Happy Path Last** pattern so control flow reads linearly from failure rejection to final success:
+
+- **Guard Clauses First**: Validate preconditions, handle invalid states, and reject error/failure branches early using `if (...) { ... throw ... }` or `if (...) { ... return ... }` guard clauses.
+- **Happy Path at the End**: Place the primary acceptance, success outcome, or normal return statement at the very end of the method body (unnested at top-level indentation), rather than wrapping the success path inside an `if (valid)` branch followed by a trailing `throw`.
+- **Avoid `else` Chains After Early Exits**: Never follow a `return` or `throw` guard with an `else` block; keep error guards flat and sequential so the bottom of the function always represents the accepted/successful outcome.
+
+```ts
+// ❌ Anti-pattern: happy path nested in `if`, error thrown at the bottom
+if (isReady && isValid) {
+  await completeOperation();
+  return;
+}
+throw new AppException('INVALID_STATE', HttpStatus.UNPROCESSABLE_ENTITY, '...');
+
+// ✅ Required pattern: guard clauses throw early, happy path lives at the end
+if (!isReady) {
+  throw new AppException('NOT_READY', HttpStatus.UNPROCESSABLE_ENTITY, '...');
+}
+
+if (!isValid) {
+  throw new AppException('INVALID_STATE', HttpStatus.UNPROCESSABLE_ENTITY, '...');
+}
+
+await completeOperation();
+```
+
+---
+
 ## Testing Standards & AAA Pattern Rule
 
 All tests (unit tests, integration tests, spec files such as `*.spec.ts` or `*.test.ts`) written across all applications and packages in this repository must strictly adhere to the **AAA (Arrange, Act, Assert)** pattern:

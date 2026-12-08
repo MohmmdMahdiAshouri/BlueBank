@@ -25,7 +25,7 @@ const EXAMPLE_TIMESTAMP = '2026-12-01T00:00:00.000Z';
 
 const validationErrorDetailSchema = z.object({
   path: z.string().meta({ example: 'phoneNumber' }),
-  message: z.string().meta({ example: 'Phone number must be a valid Iranian mobile number' }),
+  message: z.string().meta({ example: 'شماره موبایل باید یک شماره همراه معتبر ایرانی باشد' }),
 });
 
 export function openApiComponentRef(schemaName: string): SchemaObject & Partial<ReferenceObject> {
