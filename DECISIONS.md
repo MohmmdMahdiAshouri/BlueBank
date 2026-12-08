@@ -545,3 +545,63 @@
 - **سیاست Fail-Closed در زمان قطعی Redis**: در نبود Redis، تمام مسیرهای غیرمعاف با `500 INTERNAL_ERROR` شکست می‌خورند تا محدودیت ایمنی در سطح کلاستر دور زده نشود؛ بنابراین پایش سلامت و دسترسی‌پذیری Redis حیاتی است.
 - **ریسک مشترک بودن IP در شبکه‌های CGNAT / سازمانی**: با توجه به کلیدگذاری بر پایه IP، کاربران واقعی پشت یک NAT مشترک در یک بازه پرترافیک ممکن است سهمیه یکدیگر را مصرف کنند و در آینده برای مسیرهای احرازشده می‌توان از شناسه کاربر (`userId`) در کنار IP استفاده کرد.
 - **ارسال اسکریپت با `EVAL`**: در ترافیک فعلی اجرای تک‌فراخوانی `EVAL` ساده و شفاف است؛ در صورت رشد چشمگیر بار می‌توان در آینده به `EVALSHA` / `defineCommand` در `ioredis` ارتقا داد.
+
+---
+
+## ADR 0012: زیرساخت پایداری PostgreSQL 17 و MikroORM v7 در `core-banking` با الگوی Migration-Only، کانتکست ایزوله در Fastify 5 و تنظیم `moduleResolution: "bundler"`
+
+- **وضعیت**: پذیرفته‌شده (Accepted)
+- **تاریخ**: ۲۰۲۶-۱۲-۰۸
+- **ذینفعان**: تیم بک‌اند، معماری نرم‌افزار، زیرساخت و DevOps، QA
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+با ورود سرویس `core-banking` به فاز ذخیره‌سازی پایدار و تراکنشی داده‌های مالی و هویتی، اتکا به Redis به‌تنهایی کافی نیست و افزودن یک لایه پایگاه داده رابطه‌ای با الزامات زیر ضروری بود:
+
+1. **نیاز به پایگاه داده تراکنشی ایزوله در توسعه محلی**: سرویس باید در محیط توسعه بدون وابستگی به دیتابیس مشترک یا پروداکشن، به یک نمونه ایزوله PostgreSQL با نسخه مشخص و بررسی سلامت (`pg_isready`) متصل شود.
+2. **ایزوله‌سازی Unit of Work در Fastify 5 و پرهیز از نشت state بین درخواست‌ها**: در الگوی Data Mapper، اشتراک‌گذاری یک `EntityManager` سراسری (Global) بین درخواست‌های هم‌زمان باعث آلودگی `Identity Map` و تداخل تراکنش‌ها می‌شود؛ هم‌زمان، ساخت یک نمونه جدید `MikroORM` یا `pg.Pool` به ازای هر درخواست از نظر منابع غیرممکن است. همچنین استفاده مستقیم `@mikro-orm/nestjs` روی Fastify نیازمند اطمینان از حفظ `AsyncLocalStorage` (`RequestContext`) در چرخه درخواست Fastify 5 است.
+3. **ناسازگاری نسخه‌ها و ماژول‌های ESM در اکوسیستم NestJS 12 + TypeScript 6**:
+   - نسخه ۶ از `@mikro-orm/nestjs` تنها تا `@nestjs/core@^11.0.5` را پشتیبانی می‌کرد و با NestJS `^12.6.0` پروژه ناسازگار بود؛ در حالی که `@mikro-orm/nestjs@7.1.0` صراحتاً NestJS 12 و `@mikro-orm/core@^7` را پشتیبانی می‌کند.
+   - پکیج‌های MikroORM v7 تماماً **Native ESM** (`"type": "module"`) هستند و به‌جای `main` از `package.json` `exports` map استفاده می‌کنند؛ تنظیم پیش‌فرض `moduleResolution: "node"` (`node10`) در `tsconfig.json` باعث بروز خطای ناسازگاری تایپ بین `SqlSchemaGenerator` و `ISchemaGenerator` در `PostgreSqlDriver` می‌شد و استفاده از `nodenext` نیز کل ایمپورت‌های بدون پسوند پروژه را می‌شکست.
+4. **اشتراک تنظیمات Runtime و CLI بدون نقض سیاست پیکربندی (`env.config.ts`)**: `mikro-orm` CLI بدون بوت شدن کانتینر NestJS (`AppConfigModule`) اجرا می‌شود، اما مطابق قانون مخزن، دسترسی مستقیم به `process.env` خارج از `env.config.ts` ممنوع است و تنظیمات runtime و CLI نباید از هم واگرا شوند.
+5. **ممنوعیت همگام‌سازی خودکار اسکیما در سرویس بانکی**: تغییرات جداول و ایندکس‌ها در سیستم‌های بانکی هرگز نباید به‌صورت ضمنی (`synchronize` یا `schema:update`) در زمان اجرا اعمال شوند.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+تصمیم گرفته شد زیرساخت پایداری سرویس `core-banking` بر پایه **PostgreSQL 17** و **MikroORM v7** (`@mikro-orm/core@^7.2.13`، `@mikro-orm/postgresql@^7.2.13`، `@mikro-orm/migrations@^7.2.13`، `@mikro-orm/nestjs@^7.1.0` و `@mikro-orm/cli@^7.2.13`) به شکل زیر طراحی و پیاده‌سازی شود:
+
+1. **راه‌اندازی PostgreSQL 17 در `compose.yaml`**:
+   - سرویس `postgres` با تگ مشخص `postgres:17` (بدون `latest`)، کانتینر `bluebank-postgres`، ولوم نام‌گذاری‌شده `postgres_data:/var/lib/postgresql/data` و دریافت credentials و پورت از متغیرهای محیطی (`POSTGRES_PORT`، `POSTGRES_USER`، `POSTGRES_PASSWORD`، `POSTGRES_DB`) همراه با healthcheck مبتنی بر `pg_isready` در [compose.yaml](compose.yaml) اضافه شد.
+2. **اعتبارسنجی `DATABASE_URL` و لودر یکپارچه CLI در `env.config.ts`**:
+   - متغیر `DATABASE_URL` به `envSchema` در [env.config.ts](apps/core-banking/src/config/env.config.ts) اضافه شد؛ پروتکل (`postgresql:` یا `postgres:`)، هاست و نام دیتابیس بررسی می‌شوند و در محیط `production` اجباری است (در توسعه پیش‌فرض محلی `postgresql://bluebank:bluebank@localhost:5432/bluebank` دارد و در [.env.example](apps/core-banking/.env.example) مستند شده است).
+   - تابع `loadEnv()` با استفاده از `parseEnv` بومی `node:util` و `getEnvFilePaths()` افزوده شد تا [mikro-orm.config.ts](apps/core-banking/src/mikro-orm.config.ts) بدون ارجاع مستقیم به `process.env` خارج از ماژول اسکیما، فایل‌های محیطی را با همان اولویت `AppConfigModule` بخواند و اعتبارسنجی کند.
+3. **مدل Singleton + کانتکست ایزوله درخواست و Factory مشترک (`apps/core-banking/src/common/database/`)**:
+   - تنظیمات پایه در [database.config.ts](apps/core-banking/src/common/database/database.config.ts) متمرکز شدند: `createMikroOrmModuleOptions` (با `autoLoadEntities: true` برای runtime) و `createMikroOrmCliOptions` (با `entities` و `entitiesTs` برای CLI). در هر دو مسیر، `PostgreSqlDriver`، `discovery: { warnWhenNoEntities: false }`، افزونه `Migrator`، مسیر مایگریشن در `src/common/database/migrations` و `dist/common/database/migrations`، و غیرفعال‌سازی قطعی ساخت خودکار اسکیما (`ensureDatabase: false`, `ensureIndexes: false`) اعمال شد.
+   - ماژول `@Global()` با نام `DatabaseModule` در [database.module.ts](apps/core-banking/src/common/database/database.module.ts) پیکربندی غیرهمگام `MikroOrmModule.forRootAsync` را با خواندن `DATABASE_URL` از `AppConfigService` ثبت می‌کند. نمونه‌های `MikroORM`، `pg.Pool` و [DatabaseService](apps/core-banking/src/common/database/database.service.ts) به‌صورت **Singleton** در سطح کل اپلیکیشن نگهداری می‌شوند و `MikroOrmMiddleware` از طریق `RequestContext.create(orm.em, next)` (مبتنی بر `AsyncLocalStorage`) برای هر درخواست HTTP در Fastify یک **fork سبک و ایزوله از `EntityManager`** با `Unit of Work` و `Identity Map` اختصاصی فراهم می‌کند (اثبات‌شده با تست هم‌زمان در [database.e2e-spec.ts](apps/core-banking/src/common/database/database.e2e-spec.ts)).
+   - اسکریپت‌های `db:migration:create`، `db:migration:up` و `db:migration:down` به [package.json](apps/core-banking/package.json) اضافه شدند.
+4. **پایش سلامت دیتابیس در `/health`**:
+   - در [health.controller.ts](apps/core-banking/src/health.controller.ts) سرویس `DatabaseService` تزریق شد تا با کوئری `SELECT 1` (دارای تایم‌اوت ۲۰۰۰ میلی‌ثانیه‌ای در `checkHealth`) وضعیت واقعی اتصال را بسنجد و در صورت قطع اتصال، خطای `AppException('DATABASE_UNAVAILABLE', 503, 'ارتباط با پایگاه داده برقرار نیست')` را در قالب استاندارد `ApiErrorResponse` بازگرداند.
+5. **سازگاری TypeScript 6 با MikroORM v7 + SWC + Node 24**:
+   - در [tsconfig.json](apps/core-banking/tsconfig.json) تنظیمات `"module": "preserve"` و `"moduleResolution": "bundler"` جایگزین `commonjs` / `node` شدند تا `tsc --noEmit` نقشه `exports` پکیج‌های MikroORM v7 را دقیقاً resolve کند؛ هم‌زمان چون `package.json` فاقد `"type": "module"` است، بیلد SWC (`nest build --builder swc`) خروجی CommonJS تولید می‌کند و Node.js `24.18.0` پکیج‌های ESM را به‌صورت بومی از طریق `require(esm)` بارگذاری می‌کند.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **ایزولاسیون کامل درخواست‌ها بدون سربار ساخت Pool**: تنها یک `pg.Pool` و یک `MikroORM` singleton در کل پروسه وجود دارد و هم‌زمان هر درخواست HTTP از یک fork ایزوله `EntityManager` بهره می‌برد.
+- **کنترل قطعی تغییرات اسکیما**: با غیرفعال بودن `ensureDatabase` و `ensureIndexes` و تفکیک پوشه `migrations/`، هیچ تغییر ساختار ناخواسته‌ای خارج از چرخه صریح Migration اعمال نمی‌شود.
+- **یکپارچگی بین Runtime، CLI و تست**: تغییر تنظیمات پایه تنها در `database.config.ts` انجام می‌شود و در هر سه بستر بازتاب می‌یابد.
+- **شفافیت سلامت سرویس**: اندپوینت `/health` وضعیت واقعی اتصال به PostgreSQL را با سقف زمانی کنترل‌شده گزارش می‌دهد.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **وابستگی به `require(esm)` در Node.js `>=22.17`**: تا زمانی که `core-banking` روی خروجی CommonJS (با SWC) اجرا می‌شود، افزودن وابستگی جدید ESM که از top-level `await` استفاده کند در CJS پشتیبانی نخواهد شد.
+- **الزام لودر TypeScript برای اجرای CLI روی سورس `.ts`**: اجرای دستورهای CLI روی `src/mikro-orm.config.ts` و فایل‌های `.entity.ts` آینده نیازمند در دسترس بودن لودر TS (مانند `jiti` یا `tsx`) در محیط اجراست و در ادامه نیز تفکیک اسکیمای env حداقلی برای jobهای migration در CI/CD توصیه می‌شود.
+- **تایم‌اوت لایه اپلیکیشن در `checkHealth`**: در گام اول، کنترل تایم‌اوت با `Promise.race` در سطح `DatabaseService` انجام شده است؛ برای جلوگیری از معلق ماندن کوئری‌ها در `pg-pool` هنگام کندی شبکه، افزودن `connectionTimeoutMillis` و `query_timeout` در `driverOptions` و الگوی `singleflight` برای `/health` در گام‌های بعدی پیشنهاد می‌شود.
+- **مهاجرت از `verifyConnection` غیرمسدودکننده**: در `onModuleInit` خطای اتصال اولیه لاگ می‌شود و اپلیکیشن کرش نمی‌کند (مشابه الگوی `RedisModule`)؛ در محیط production در صورت نیاز به سیاست Fail-Fast، می‌توان رفتار بوت یا probeهای readiness را سخت‌گیرانه‌تر کرد.
