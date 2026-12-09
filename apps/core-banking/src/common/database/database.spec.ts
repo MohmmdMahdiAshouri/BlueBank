@@ -1,6 +1,7 @@
 import { afterEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { Logger } from '@nestjs/common';
+import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { Migrator } from '@mikro-orm/migrations';
 import { PostgreSqlDriver, type MikroORM } from '@mikro-orm/postgresql';
 import { createMikroOrmCliOptions, createMikroOrmModuleOptions } from './database.config';
@@ -22,6 +23,8 @@ describe('Database configuration and DatabaseService', () => {
     // Assert
     assert.equal(moduleOptions.driver, PostgreSqlDriver);
     assert.equal(moduleOptions.clientUrl, clientUrl);
+    assert.equal(moduleOptions.metadataProvider, ReflectMetadataProvider);
+    assert.equal(moduleOptions.forceUtcTimezone, true);
     assert.equal(moduleOptions.autoLoadEntities, true);
     assert.deepEqual(moduleOptions.discovery, { warnWhenNoEntities: false });
     assert.deepEqual(moduleOptions.extensions, [Migrator]);
@@ -38,6 +41,8 @@ describe('Database configuration and DatabaseService', () => {
 
     assert.equal(cliOptions.driver, PostgreSqlDriver);
     assert.equal(cliOptions.clientUrl, clientUrl);
+    assert.equal(cliOptions.metadataProvider, ReflectMetadataProvider);
+    assert.equal(cliOptions.forceUtcTimezone, true);
     assert.deepEqual(cliOptions.entities, ['./dist/**/*.entity.js']);
     assert.deepEqual(cliOptions.entitiesTs, ['./src/**/*.entity.ts']);
     assert.deepEqual(cliOptions.discovery, { warnWhenNoEntities: false });

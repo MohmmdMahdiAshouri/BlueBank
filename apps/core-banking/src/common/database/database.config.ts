@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { Migrator } from '@mikro-orm/migrations';
 import type { MikroOrmModuleOptions } from '@mikro-orm/nestjs';
 import { PostgreSqlDriver, type Options as PostgreSqlOptions } from '@mikro-orm/postgresql';
@@ -12,6 +13,8 @@ function createBaseMikroOrmOptions(clientUrl: string): PostgreSqlOptions {
     driver: PostgreSqlDriver,
     clientUrl,
     baseDir: APP_ROOT,
+    metadataProvider: ReflectMetadataProvider,
+    forceUtcTimezone: true,
     discovery: {
       warnWhenNoEntities: false,
     },
