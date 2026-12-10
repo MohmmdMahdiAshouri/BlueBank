@@ -39,7 +39,7 @@ services:
       start_period: 10s
 
   postgres:
-    image: postgres:17
+    image: postgres:18
     container_name: bluebank-postgres
     ports:
       - '${POSTGRES_PORT:-5432}:5432'
@@ -50,7 +50,7 @@ services:
       TZ: UTC
       PGTZ: UTC
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 10s

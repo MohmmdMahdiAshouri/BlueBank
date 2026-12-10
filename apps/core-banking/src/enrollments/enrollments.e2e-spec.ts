@@ -1,7 +1,15 @@
-import { afterEach, describe, it, mock } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { Logger as NestLogger, RequestMethod, VersioningType } from '@nestjs/common';
+import { EntityManager, MikroORM } from '@mikro-orm/postgresql';
+import {
+  Body,
+  Controller,
+  Logger as NestLogger,
+  Post,
+  RequestMethod,
+  VersioningType,
+} from '@nestjs/common';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
@@ -10,6 +18,9 @@ import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../common/result/api-result.types';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
+import type { EnrollmentStateResponseDto } from './enrollment-state.schema';
+import { Enrollment } from './entities/enrollment.entity';
+import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
 import {
   buildEnrollmentChallengeCooldownKey,
   buildEnrollmentChallengeHourlyKey,
@@ -25,6 +36,34 @@ interface StoredRedisEntry {
 }
 
 const TEST_CHALLENGE_SECRET = 'bluebank-test-enrollment-challenge-secret-32chars';
+const E2E_TEST_PHONE_NUMBERS = [
+  '09123456789',
+  '09120001122',
+  '09128887766',
+  '09127776655',
+  '09126665544',
+  '09125554433',
+];
+
+@Controller('probe-enrollment-optimistic-lock')
+class OptimisticLockProbeController {
+  constructor(
+    private readonly orm: MikroORM,
+    private readonly em: EntityManager,
+  ) {}
+
+  @Post()
+  async triggerStaleVersion(@Body() body: { publicId: string }): Promise<void> {
+    const staleEntity = await this.em.findOneOrFail(Enrollment, { publicId: body.publicId });
+    const concurrentEm = this.orm.em.fork();
+    const freshEntity = await concurrentEm.findOneOrFail(Enrollment, { publicId: body.publicId });
+    freshEntity.firstName = 'کاربر هم‌زمان';
+    await concurrentEm.flush();
+
+    staleEntity.firstName = 'درخواست قدیمی';
+    await this.em.flush();
+  }
+}
 
 function createMockConfigService(): {
   get: <K extends keyof Env>(key: K) => Env[K];
@@ -339,20 +378,43 @@ function createInMemoryRedisClient(options: InMemoryRedisOptions = {}) {
   return { client, store };
 }
 
-async function createEnrollmentsE2eApp(
-  redisOptions: InMemoryRedisOptions = {},
-): Promise<{ app: NestFastifyApplication; store: Map<string, StoredRedisEntry> }> {
-  const mockConfig = createMockConfigService();
-  const { client, store } = createInMemoryRedisClient(redisOptions);
+interface CreateEnrollmentsE2eAppOptions {
+  redisOptions?: InMemoryRedisOptions;
+  entityManagerOverride?: Pick<EntityManager, 'findOne' | 'create' | 'flush'>;
+  controllers?: Array<new (...args: never[]) => unknown>;
+}
 
-  const moduleRef = await Test.createTestingModule({
+function isCreateAppOptions(
+  options: InMemoryRedisOptions | CreateEnrollmentsE2eAppOptions,
+): options is CreateEnrollmentsE2eAppOptions {
+  return (
+    'redisOptions' in options || 'entityManagerOverride' in options || 'controllers' in options
+  );
+}
+
+async function createEnrollmentsE2eApp(
+  options: InMemoryRedisOptions | CreateEnrollmentsE2eAppOptions = {},
+): Promise<{ app: NestFastifyApplication; store: Map<string, StoredRedisEntry> }> {
+  const resolvedOptions: CreateEnrollmentsE2eAppOptions = isCreateAppOptions(options)
+    ? options
+    : { redisOptions: options };
+  const mockConfig = createMockConfigService();
+  const { client, store } = createInMemoryRedisClient(resolvedOptions.redisOptions ?? {});
+
+  const builder = Test.createTestingModule({
     imports: [AppModule],
+    ...(resolvedOptions.controllers ? { controllers: resolvedOptions.controllers } : {}),
   })
     .overrideProvider(AppConfigService)
     .useValue(mockConfig)
     .overrideProvider(REDIS_CLIENT)
-    .useValue(client)
-    .compile();
+    .useValue(client);
+
+  if (resolvedOptions.entityManagerOverride) {
+    builder.overrideProvider(EntityManager).useValue(resolvedOptions.entityManagerOverride);
+  }
+
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     new FastifyAdapter({ logger: false }),
@@ -376,11 +438,24 @@ async function createEnrollmentsE2eApp(
 
 describe('Enrollments API (e2e)', () => {
   const apps: NestFastifyApplication[] = [];
+  let testStartedAt = new Date();
+
+  beforeEach(() => {
+    testStartedAt = new Date();
+  });
 
   afterEach(async () => {
     while (apps.length > 0) {
       const app = apps.pop();
       if (app) {
+        const orm = app.get(MikroORM);
+        if (await orm.isConnected()) {
+          const em = orm.em.fork();
+          await em.nativeDelete(Enrollment, {
+            phoneNumber: { $in: E2E_TEST_PHONE_NUMBERS },
+            createdAt: { $gte: testStartedAt },
+          });
+        }
         await app.close();
       }
     }
@@ -621,14 +696,34 @@ describe('Enrollments API (e2e)', () => {
 
     // Assert
     assert.equal(verifyRes.statusCode, 200);
-    const verifyBody = verifyRes.json<ApiSuccessResponse<null>>();
+    const verifyBody = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>();
     assert.equal(verifyBody.success, true);
     assert.equal(verifyBody.statusCode, 200);
     assert.equal(verifyBody.message, 'Enrollment challenge verified successfully');
-    assert.equal(verifyBody.data, null);
     assert.equal(verifyBody.error, null);
     assert.equal(verifyBody.path, '/api/v1/enrollments/verify');
     assert.equal(store.has(key), false);
+
+    const savedEnrollments = await app
+      .get(MikroORM)
+      .em.fork()
+      .find(Enrollment, { phoneNumber: '09123456789', createdAt: { $gte: testStartedAt } });
+    assert.equal(savedEnrollments.length, 1);
+    assert.match(savedEnrollments[0].id, /^\d+$/);
+    assert.equal(savedEnrollments[0].phoneNumber, '09123456789');
+    assert.equal(savedEnrollments[0].status, EnrollmentStatus.INITIAL);
+    assert.equal(savedEnrollments[0].currentStep, EnrollmentStep.NATIONAL_CODE);
+    assert.equal(savedEnrollments[0].version, 1);
+    assert.ok(savedEnrollments[0].createdAt instanceof Date);
+    assert.equal(savedEnrollments[0].updatedAt, null);
+    assert.equal(savedEnrollments[0].createdBy, null);
+    assert.equal(savedEnrollments[0].updatedBy, null);
+    assert.deepEqual(verifyBody.data, {
+      publicId: savedEnrollments[0].publicId,
+      status: EnrollmentStatus.INITIAL,
+      currentStep: EnrollmentStep.NATIONAL_CODE,
+      expiresAt: savedEnrollments[0].expiresAt.toISOString(),
+    });
 
     assert.equal(replayRes.statusCode, 422);
     const replayBody = replayRes.json<ApiErrorResponse>();
@@ -1176,5 +1271,228 @@ describe('Enrollments API (e2e)', () => {
     assert.equal(sixthVerifySingleIp.json<ApiErrorResponse>().error.code, 'RATE_LIMITED');
     assert.ok(sixthVerifySingleIp.headers['retry-after']);
     assert.equal(challengeSameIpRes.statusCode, 200);
+  });
+
+  it('POST /api/v1/enrollments/verify returns the same publicId within 24h and maps DB errors to 500 without leaking internals', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    const { app: dbFailApp, store: dbFailStore } = await createEnrollmentsE2eApp({
+      entityManagerOverride: {
+        findOne: async () => null,
+        create: () => {
+          const enrollment = new Enrollment();
+          enrollment.phoneNumber = '09128887766';
+          return enrollment;
+        },
+        flush: async () => {
+          throw new Error(
+            'connect ECONNREFUSED postgresql://bluebank:secret@db-internal:5432/bluebank',
+          );
+        },
+      },
+    });
+    apps.push(app, dbFailApp);
+
+    const phoneNumber = '09128887766';
+    const key = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    store.set(key, {
+      value: await hashEnrollmentOtp('111111', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+
+    // Act
+    const firstVerifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: '+98 912 888 7766', otp: '111111' },
+    });
+
+    store.set(key, {
+      value: await hashEnrollmentOtp('222222', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const secondVerifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: '۰۹۱۲۸۸۸۷۷۶۶', otp: '۲۲۲۲۲۲' },
+    });
+
+    dbFailStore.set(key, {
+      value: await hashEnrollmentOtp('333333', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const dbFailVerifyRes = await dbFailApp.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber, otp: '333333' },
+    });
+
+    // Assert
+    assert.equal(firstVerifyRes.statusCode, 200);
+    assert.equal(secondVerifyRes.statusCode, 200);
+    const firstData = firstVerifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    const secondData = secondVerifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    assert.equal(firstData.publicId, secondData.publicId);
+    assert.equal(firstData.status, EnrollmentStatus.INITIAL);
+    assert.equal(firstData.currentStep, EnrollmentStep.NATIONAL_CODE);
+
+    const persistedRows = await app
+      .get(MikroORM)
+      .em.fork()
+      .find(
+        Enrollment,
+        { phoneNumber, createdAt: { $gte: testStartedAt } },
+        { orderBy: { id: 'ASC' } },
+      );
+    assert.equal(persistedRows.length, 1);
+    assert.equal(persistedRows[0].publicId, firstData.publicId);
+
+    assert.equal(dbFailVerifyRes.statusCode, 500);
+    const dbFailBody = dbFailVerifyRes.json<ApiErrorResponse>();
+    assert.equal(dbFailBody.success, false);
+    assert.equal(dbFailBody.statusCode, 500);
+    assert.equal(dbFailBody.message, 'Server error occurred');
+    assert.equal(dbFailBody.error.code, 'INTERNAL_ERROR');
+    assert.equal(dbFailVerifyRes.body.includes('db-internal'), false);
+    assert.equal(dbFailVerifyRes.body.includes('secret'), false);
+    assert.equal(dbFailStore.has(key), false);
+  });
+
+  it('POST /api/v1/enrollments/verify expires stale IN_PROGRESS enrollment, preserves data, allows reusing nationalCode/username, and keeps PENDING_REVIEW active', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+
+    const expiringPhone = '09127776655';
+    const expiringKey = buildEnrollmentChallengeKey(expiringPhone, TEST_CHALLENGE_SECRET);
+    store.set(expiringKey, {
+      value: await hashEnrollmentOtp('111111', expiringKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: expiringPhone, otp: '111111' },
+    });
+
+    const editEm = orm.em.fork();
+    const firstEnrollment = await editEm.findOneOrFail(Enrollment, { phoneNumber: expiringPhone });
+    firstEnrollment.status = EnrollmentStatus.IN_PROGRESS;
+    firstEnrollment.currentStep = EnrollmentStep.USERNAME;
+    firstEnrollment.nationalCode = '0012345678';
+    firstEnrollment.username = 'reusable_user';
+    firstEnrollment.expiresAt = new Date(Date.now() - 60_000);
+    await editEm.flush();
+
+    const reviewPhone = '09126665544';
+    const reviewKey = buildEnrollmentChallengeKey(reviewPhone, TEST_CHALLENGE_SECRET);
+    store.set(reviewKey, {
+      value: await hashEnrollmentOtp('222222', reviewKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: reviewPhone, otp: '222222' },
+    });
+
+    const reviewEm = orm.em.fork();
+    const reviewEnrollment = await reviewEm.findOneOrFail(Enrollment, { phoneNumber: reviewPhone });
+    reviewEnrollment.status = EnrollmentStatus.PENDING_REVIEW;
+    reviewEnrollment.currentStep = EnrollmentStep.COMPLETED;
+    reviewEnrollment.expiresAt = new Date(Date.now() - 60_000);
+    await reviewEm.flush();
+
+    // Act
+    store.set(expiringKey, {
+      value: await hashEnrollmentOtp('333333', expiringKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const reopenedRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: expiringPhone, otp: '333333' },
+    });
+
+    store.set(reviewKey, {
+      value: await hashEnrollmentOtp('444444', reviewKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const reviewVerifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: reviewPhone, otp: '444444' },
+    });
+
+    const reopenedData = reopenedRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    const reuseEm = orm.em.fork();
+    const newEnrollment = await reuseEm.findOneOrFail(Enrollment, {
+      publicId: reopenedData.publicId,
+    });
+    newEnrollment.nationalCode = '0012345678';
+    newEnrollment.username = 'reusable_user';
+    await reuseEm.flush();
+
+    // Assert
+    assert.equal(reopenedRes.statusCode, 200);
+    assert.notEqual(reopenedData.publicId, firstEnrollment.publicId);
+    assert.equal(reopenedData.status, EnrollmentStatus.INITIAL);
+    assert.equal(reopenedData.currentStep, EnrollmentStep.NATIONAL_CODE);
+
+    const historyRows = await orm.em
+      .fork()
+      .find(Enrollment, { phoneNumber: expiringPhone }, { orderBy: { id: 'ASC' } });
+    assert.equal(historyRows.length, 2);
+    assert.equal(historyRows[0].status, EnrollmentStatus.EXPIRED);
+    assert.equal(historyRows[0].nationalCode, '0012345678');
+    assert.equal(historyRows[0].username, 'reusable_user');
+    assert.equal(historyRows[1].status, EnrollmentStatus.INITIAL);
+    assert.equal(historyRows[1].nationalCode, '0012345678');
+    assert.equal(historyRows[1].username, 'reusable_user');
+
+    assert.equal(reviewVerifyRes.statusCode, 200);
+    const reviewData = reviewVerifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    assert.equal(reviewData.publicId, reviewEnrollment.publicId);
+    assert.equal(reviewData.status, EnrollmentStatus.PENDING_REVIEW);
+    assert.equal(reviewData.currentStep, EnrollmentStep.COMPLETED);
+  });
+
+  it('maps stale Enrollment version OptimisticLockError to 409 ENROLLMENT_CHANGED', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp({
+      controllers: [OptimisticLockProbeController],
+    });
+    apps.push(app);
+    const phoneNumber = '09125554433';
+    const key = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    store.set(key, {
+      value: await hashEnrollmentOtp('555555', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber, otp: '555555' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+
+    // Act
+    const conflictRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/probe-enrollment-optimistic-lock',
+      payload: { publicId },
+    });
+
+    // Assert
+    assert.equal(conflictRes.statusCode, 409);
+    const body = conflictRes.json<ApiErrorResponse>();
+    assert.equal(body.success, false);
+    assert.equal(body.statusCode, 409);
+    assert.equal(body.error.code, 'ENROLLMENT_CHANGED');
+    assert.equal(
+      body.message,
+      'وضعیت پرونده تغییر کرده است؛ لطفاً صفحه را بازآوری کرده و دوباره تلاش کنید',
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { OptimisticLockError } from '@mikro-orm/core';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpStatus, Logger } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { ThrottlerException, throttlerMessage } from '@nestjs/throttler';
@@ -75,6 +76,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           code: exception.code,
           message: exception.message,
           details: exception.details,
+          path,
+          timestamp,
+        }),
+      };
+    }
+
+    if (exception instanceof OptimisticLockError) {
+      return {
+        statusCode: HttpStatus.CONFLICT,
+        body: createErrorEnvelope({
+          statusCode: HttpStatus.CONFLICT,
+          code: 'ENROLLMENT_CHANGED',
+          message: 'وضعیت پرونده تغییر کرده است؛ لطفاً صفحه را بازآوری کرده و دوباره تلاش کنید',
           path,
           timestamp,
         }),

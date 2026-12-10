@@ -1,8 +1,13 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { EntityManager } from '@mikro-orm/postgresql';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { AppException } from '../common/exceptions/app.exception';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
+import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
+import { type EnrollmentStateResponseDto, toEnrollmentState } from './enrollment-state.schema';
+import { Enrollment } from './entities/enrollment.entity';
+import { EnrollmentStatus } from './entities/enrollment.enums';
 import {
   buildEnrollmentChallengeCooldownKey,
   buildEnrollmentChallengeHourlyKey,
@@ -60,6 +65,8 @@ export class EnrollmentsService {
   constructor(
     private readonly redisService: RedisService,
     private readonly appConfigService: AppConfigService,
+    private readonly em: EntityManager,
+    private readonly stateMachine: EnrollmentStateMachineService,
   ) {}
 
   async createChallenge(phoneNumber: string): Promise<void> {
@@ -125,7 +132,7 @@ export class EnrollmentsService {
     }
   }
 
-  async verifyChallenge(phoneNumber: string, otp: string): Promise<void> {
+  async verifyChallenge(phoneNumber: string, otp: string): Promise<EnrollmentStateResponseDto> {
     const secret = this.appConfigService.get('ENROLLMENT_CHALLENGE_SECRET');
     const key = buildEnrollmentChallengeKey(phoneNumber, secret);
     const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, secret);
@@ -199,5 +206,25 @@ export class EnrollmentsService {
         'کد وارد شده صحیح نیست یا منقضی شده است',
       );
     }
+
+    const now = new Date();
+    const existing = await this.em.findOne(Enrollment, {
+      phoneNumber,
+      status: { $ne: EnrollmentStatus.EXPIRED },
+    });
+
+    if (existing && !this.stateMachine.expireIfDue(existing, now)) {
+      return toEnrollmentState(existing);
+    }
+
+    if (existing) {
+      // Flush EXPIRED first so the partial unique index frees phone_number before INSERT.
+      await this.em.flush();
+    }
+
+    const created = this.em.create(Enrollment, { phoneNumber });
+    await this.em.flush();
+
+    return toEnrollmentState(created);
   }
 }

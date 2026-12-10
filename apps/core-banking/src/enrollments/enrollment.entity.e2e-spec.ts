@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { EntityRepository, MikroORM } from '@mikro-orm/postgresql';
 import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
@@ -13,6 +14,7 @@ import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
 import { Enrollment } from './entities/enrollment.entity';
+import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
 
 interface EnrollmentRawRow {
   id: string;
@@ -98,7 +100,7 @@ describe('Enrollment entity & BaseEntity audit fields (e2e)', () => {
     app = undefined;
   });
 
-  it('registers Enrollment without creating a BaseEntity table, generates bigserial string ids, and allows duplicate phone numbers', async () => {
+  it('registers Enrollment without creating a BaseEntity table, populates defaults, and enforces partial unique phone_number index', async () => {
     // Arrange
     app = await createTestModule();
     const orm = app.get(MikroORM);
@@ -112,9 +114,27 @@ describe('Enrollment entity & BaseEntity audit fields (e2e)', () => {
         `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
       );
     const first = em.create(Enrollment, { phoneNumber: '09121234567' });
-    const second = em.create(Enrollment, { phoneNumber: '09121234567' });
     await em.flush();
-    createdIds.push(first.id, second.id);
+    createdIds.push(first.id);
+
+    const duplicateEm = orm.em.fork();
+    duplicateEm.create(Enrollment, { phoneNumber: '09121234567' });
+    let duplicateError: unknown;
+    try {
+      await duplicateEm.flush();
+    } catch (error) {
+      duplicateError = error;
+    }
+
+    const expireEm = orm.em.fork();
+    const firstToExpire = await expireEm.findOneOrFail(Enrollment, { id: first.id });
+    firstToExpire.status = EnrollmentStatus.EXPIRED;
+    await expireEm.flush();
+
+    const afterExpiryEm = orm.em.fork();
+    const second = afterExpiryEm.create(Enrollment, { phoneNumber: '09121234567' });
+    await afterExpiryEm.flush();
+    createdIds.push(second.id);
 
     // Assert
     const tableNames = tables.map((row) => row.tablename);
@@ -126,6 +146,17 @@ describe('Enrollment entity & BaseEntity audit fields (e2e)', () => {
     assert.match(first.id, BIGINT_STRING_REGEX);
     assert.match(second.id, BIGINT_STRING_REGEX);
     assert.notEqual(first.id, second.id);
+    assert.match(
+      first.publicId,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    assert.ok(first.expiresAt instanceof Date);
+    assert.ok(first.expiresAt.getTime() > first.createdAt.getTime());
+    assert.equal(first.status, EnrollmentStatus.INITIAL);
+    assert.equal(first.currentStep, EnrollmentStep.NATIONAL_CODE);
+    assert.equal(first.version, 1);
+    assert.ok(duplicateError instanceof UniqueConstraintViolationException);
+    assert.notEqual(second.publicId, first.publicId);
     assert.equal(JSON.stringify({ id: first.id }), JSON.stringify({ id: first.id }));
   });
 

@@ -1,3 +1,4 @@
+import { OptimisticLockError } from '@mikro-orm/core';
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -259,5 +260,33 @@ describe('GlobalExceptionFilter', () => {
     assert.equal(errorLogMock.mock.callCount(), 1);
     assert.match(String(errorLogMock.mock.calls[0].arguments[0]), /supersecret/);
     assert.equal(errorLogMock.mock.calls[0].arguments[1], secretError.stack);
+  });
+
+  it('maps MikroORM OptimisticLockError to 409 ENROLLMENT_CHANGED with Persian message', () => {
+    // Arrange
+    const { filter, host, getCapturedReply } = createFilterHarness({
+      url: '/api/v1/enrollments/verify',
+    });
+    const exception = new OptimisticLockError('Enrollment was modified concurrently', {
+      id: '1',
+    });
+
+    // Act
+    filter.catch(exception, host);
+    const reply = getCapturedReply();
+
+    // Assert
+    assert.ok(reply);
+    assert.equal(reply.statusCode, HttpStatus.CONFLICT);
+    assert.equal(reply.body.success, false);
+    assert.equal(reply.body.statusCode, HttpStatus.CONFLICT);
+    assert.equal(
+      reply.body.message,
+      'وضعیت پرونده تغییر کرده است؛ لطفاً صفحه را بازآوری کرده و دوباره تلاش کنید',
+    );
+    assert.equal(reply.body.data, null);
+    assert.equal(reply.body.error.code, 'ENROLLMENT_CHANGED');
+    assert.equal('details' in reply.body.error, false);
+    assert.equal(reply.body.path, '/api/v1/enrollments/verify');
   });
 });

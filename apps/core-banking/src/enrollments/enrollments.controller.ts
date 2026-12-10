@@ -3,6 +3,10 @@ import { ApiTags } from '@nestjs/swagger';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../common/throttler/rate-limit.decorator';
 import { ApiEndpoint } from '../docs/api-endpoint.decorator';
+import {
+  type EnrollmentStateResponseDto,
+  enrollmentStateResponseSchema,
+} from './enrollment-state.schema';
 import { type EnrollmentChallengeDto, enrollmentChallengeSchema } from './enrollments.schema';
 import { type EnrollmentVerifyDto, enrollmentVerifySchema } from './enrollment-verify.schema';
 import { EnrollmentsService } from './enrollments.service';
@@ -45,12 +49,13 @@ export class EnrollmentsController {
   @ApiEndpoint({
     summary: 'Verify enrollment OTP challenge',
     description:
-      'Atomically checks per-phone OTP verification lockout and active challenge state via Redis Lua before running Argon2id verification, invalidates the challenge and locks both endpoints on repeated failures, consumes the OTP atomically on success, and rejects IP bursts.',
+      'Atomically checks per-phone OTP verification lockout and active challenge state via Redis Lua before running Argon2id verification, invalidates the challenge and locks both endpoints on repeated failures, consumes the OTP atomically on success, creates an enrollment record in PostgreSQL, and rejects IP bursts.',
     body: enrollmentVerifySchema,
     response: {
       status: HttpStatus.OK,
       description: 'Enrollment challenge verified successfully',
       message: 'Enrollment challenge verified successfully',
+      schema: enrollmentStateResponseSchema,
     },
     errors: [
       {
@@ -65,7 +70,7 @@ export class EnrollmentsController {
   })
   async verify(
     @Body(new ZodValidationPipe(enrollmentVerifySchema)) body: EnrollmentVerifyDto,
-  ): Promise<void> {
-    await this.enrollmentsService.verifyChallenge(body.phoneNumber, body.otp);
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.enrollmentsService.verifyChallenge(body.phoneNumber, body.otp);
   }
 }

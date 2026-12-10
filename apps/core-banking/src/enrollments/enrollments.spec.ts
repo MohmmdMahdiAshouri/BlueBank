@@ -1,11 +1,15 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { EntityManager } from '@mikro-orm/postgresql';
 import { HttpStatus, Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { AppException } from '../common/exceptions/app.exception';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
+import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
+import { Enrollment } from './entities/enrollment.entity';
+import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
 import {
   buildEnrollmentChallengeCooldownKey,
   buildEnrollmentChallengeHourlyKey,
@@ -43,6 +47,47 @@ function createMockAppConfigService(
 
       return TEST_SECRET as Env[K];
     }) as AppConfigService['get'],
+  };
+}
+
+interface MockEntityManagerOptions {
+  existing?: Enrollment | null;
+  flushImpl?: (callCount: number) => Promise<void>;
+}
+
+function createMockEntityManager(options: MockEntityManagerOptions | (() => Promise<void>) = {}) {
+  const resolved: MockEntityManagerOptions =
+    typeof options === 'function' ? { flushImpl: options } : options;
+  let flushCount = 0;
+
+  const findOneMock = mock.fn(async () => resolved.existing ?? null);
+  const createMock = mock.fn((_entity: unknown, data: { phoneNumber: string }) => {
+    const enrollment = new Enrollment();
+    enrollment.id = '101';
+    enrollment.publicId = '0195a3d4-7c1b-7000-8000-000000000101';
+    enrollment.phoneNumber = data.phoneNumber;
+    enrollment.expiresAt = new Date('2026-12-11T12:00:00.000Z');
+    enrollment.status = EnrollmentStatus.INITIAL;
+    enrollment.currentStep = EnrollmentStep.NATIONAL_CODE;
+    enrollment.version = 1;
+    return enrollment;
+  });
+  const flushMock = mock.fn(async () => {
+    flushCount += 1;
+    if (resolved.flushImpl) {
+      await resolved.flushImpl(flushCount);
+    }
+  });
+
+  return {
+    em: {
+      findOne: findOneMock,
+      create: createMock,
+      flush: flushMock,
+    } as unknown as EntityManager,
+    findOneMock,
+    createMock,
+    flushMock,
   };
 }
 
@@ -186,10 +231,14 @@ describe('EnrollmentsModule unit tests', () => {
       const devService = new EnrollmentsService(
         mockRedisService,
         createMockAppConfigService('development') as AppConfigService,
+        createMockEntityManager().em,
+        new EnrollmentStateMachineService(),
       );
       const prodService = new EnrollmentsService(
         mockRedisService,
         createMockAppConfigService('production') as AppConfigService,
+        createMockEntityManager().em,
+        new EnrollmentStateMachineService(),
       );
       const phoneNumber = '09123456789';
 
@@ -262,6 +311,8 @@ describe('EnrollmentsModule unit tests', () => {
           zrem: zremMock,
         } as unknown as RedisService,
         createMockAppConfigService('development') as AppConfigService,
+        createMockEntityManager().em,
+        new EnrollmentStateMachineService(),
       );
       let caughtError: unknown;
 
@@ -305,6 +356,8 @@ describe('EnrollmentsModule unit tests', () => {
           zrem: zremMock,
         } as unknown as RedisService,
         createMockAppConfigService('development') as AppConfigService,
+        createMockEntityManager().em,
+        new EnrollmentStateMachineService(),
       );
       let caughtError: unknown;
 
@@ -344,6 +397,8 @@ describe('EnrollmentsModule unit tests', () => {
           setString: setStringMock,
         } as unknown as RedisService,
         createMockAppConfigService('development') as AppConfigService,
+        createMockEntityManager().em,
+        new EnrollmentStateMachineService(),
       );
       let caughtError: unknown;
 
@@ -399,6 +454,8 @@ describe('EnrollmentsModule unit tests', () => {
           zrem: rollbackSuccessZremMock,
         } as unknown as RedisService,
         createMockAppConfigService('development') as AppConfigService,
+        createMockEntityManager().em,
+        new EnrollmentStateMachineService(),
       );
 
       const rollbackFailDelMock = mock.fn(async () => {
@@ -415,6 +472,8 @@ describe('EnrollmentsModule unit tests', () => {
           zrem: rollbackFailZremMock,
         } as unknown as RedisService,
         createMockAppConfigService('development') as AppConfigService,
+        createMockEntityManager().em,
+        new EnrollmentStateMachineService(),
       );
 
       let firstCaught: unknown;
@@ -451,7 +510,7 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(debugLogMock.mock.callCount(), 0);
     });
 
-    it('verifies a matching OTP via atomic Lua prepare + consume scripts and releases only the valid attempt slot', async () => {
+    it('verifies a matching OTP via atomic Lua prepare + consume scripts, releases only the valid attempt slot, and persists Enrollment', async () => {
       // Arrange
       const phoneNumber = '09123456789';
       const otp = '482910';
@@ -460,25 +519,40 @@ describe('EnrollmentsModule unit tests', () => {
       const verifyMissingKey = buildEnrollmentVerifyMissingKey(phoneNumber, TEST_SECRET);
       const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
       let recordedMember = '';
+      const callOrder: string[] = [];
       const evalMock = mock.fn<
         (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
       >(async (...callArgs) => {
         const [script, , args] = callArgs;
         if (script.includes("redis.call('ZREM'")) {
+          callOrder.push('consume');
           return 1;
         }
+        callOrder.push('prepare');
         recordedMember = String(args[4]);
         return ['OK', otpHash] as const;
+      });
+      const { em, createMock, flushMock } = createMockEntityManager(async () => {
+        callOrder.push('flush');
       });
       const service = new EnrollmentsService(
         { eval: evalMock } as unknown as RedisService,
         createMockAppConfigService() as AppConfigService,
+        em,
+        new EnrollmentStateMachineService(),
       );
 
       // Act
-      await service.verifyChallenge(phoneNumber, otp);
+      const result = await service.verifyChallenge(phoneNumber, otp);
 
       // Assert
+      assert.deepEqual(result, {
+        publicId: '0195a3d4-7c1b-7000-8000-000000000101',
+        status: EnrollmentStatus.INITIAL,
+        currentStep: EnrollmentStep.NATIONAL_CODE,
+        expiresAt: '2026-12-11T12:00:00.000Z',
+      });
+      assert.deepEqual(callOrder, ['prepare', 'consume', 'flush']);
       assert.equal(evalMock.mock.callCount(), 2);
       const [, prepareKeys, prepareArgs] = evalMock.mock.calls[0].arguments as unknown as [
         string,
@@ -498,6 +572,10 @@ describe('EnrollmentsModule unit tests', () => {
       assert.match(consumeScript, /UNLINK/);
       assert.deepEqual(consumeKeys, [key, verifyHourlyKey, verifyMissingKey]);
       assert.deepEqual(consumeArgs, [otpHash, recordedMember]);
+
+      assert.equal(createMock.mock.callCount(), 1);
+      assert.deepEqual(createMock.mock.calls[0].arguments, [Enrollment, { phoneNumber }]);
+      assert.equal(flushMock.mock.callCount(), 1);
     });
 
     it('throws uniform 422 INVALID_OR_EXPIRED_OTP and runs failure finalization Lua for wrong or corrupted active OTPs', async () => {
@@ -538,7 +616,12 @@ describe('EnrollmentsModule unit tests', () => {
         },
       ];
       const capturedErrors: unknown[] = [];
-      const evalCallsByScenario: Array<{ count: number; secondScript: string }> = [];
+      const evalCallsByScenario: Array<{
+        count: number;
+        secondScript: string;
+        createCount: number;
+        flushCount: number;
+      }> = [];
 
       // Act
       for (const scenario of scenarios) {
@@ -552,9 +635,12 @@ describe('EnrollmentsModule unit tests', () => {
           }
           return scenario.consumeReturn;
         });
+        const { em, createMock, flushMock } = createMockEntityManager();
         const service = new EnrollmentsService(
           { eval: evalMock } as unknown as RedisService,
           createMockAppConfigService() as AppConfigService,
+          em,
+          new EnrollmentStateMachineService(),
         );
 
         try {
@@ -565,6 +651,8 @@ describe('EnrollmentsModule unit tests', () => {
           evalCallsByScenario.push({
             count: evalMock.mock.callCount(),
             secondScript: String(evalMock.mock.calls[1]?.arguments[0] ?? ''),
+            createCount: createMock.mock.callCount(),
+            flushCount: flushMock.mock.callCount(),
           });
         }
       }
@@ -577,6 +665,8 @@ describe('EnrollmentsModule unit tests', () => {
         assert.equal(error.getStatus(), HttpStatus.UNPROCESSABLE_ENTITY);
         assert.equal(error.message, 'کد وارد شده صحیح نیست یا منقضی شده است');
         assert.equal(error.details, undefined);
+        assert.equal(evalCallsByScenario[i].createCount, 0);
+        assert.equal(evalCallsByScenario[i].flushCount, 0);
 
         const scenarioExpectation = scenarios[i].expectedSecondLua;
         if (scenarioExpectation === 'NONE') {
@@ -611,9 +701,12 @@ describe('EnrollmentsModule unit tests', () => {
         return ['OK', DUMMY_ENROLLMENT_OTP_HASH] as const;
       });
       const zremMock = mock.fn(async () => 1);
+      const { em, createMock, flushMock } = createMockEntityManager();
       const service = new EnrollmentsService(
         { eval: evalMock, zrem: zremMock } as unknown as RedisService,
         createMockAppConfigService() as AppConfigService,
+        em,
+        new EnrollmentStateMachineService(),
       );
       let caughtError: unknown;
 
@@ -630,9 +723,11 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(zremMock.mock.callCount(), 1);
       assert.deepEqual(zremMock.mock.calls[0].arguments, [expectedVerifyHourlyKey, recordedMember]);
       assert.equal(warnLogMock.mock.callCount(), 0);
+      assert.equal(createMock.mock.callCount(), 0);
+      assert.equal(flushMock.mock.callCount(), 0);
     });
 
-    it('throws uniform 429 OTP_VERIFY_ATTEMPTS_EXCEEDED without hashing OTP when Lua reports LOCKED or MISSING_LOCKED', async () => {
+    it('throws uniform 429 OTP_VERIFY_ATTEMPTS_EXCEEDED without hashing OTP or persisting Enrollment when Lua reports LOCKED or MISSING_LOCKED', async () => {
       // Arrange
       const statuses: Array<'LOCKED' | 'MISSING_LOCKED'> = ['LOCKED', 'MISSING_LOCKED'];
       const caughtErrors: unknown[] = [];
@@ -641,9 +736,12 @@ describe('EnrollmentsModule unit tests', () => {
       for (const lockStatus of statuses) {
         const evalMock = mock.fn(async () => [lockStatus, ''] as const);
         const zremMock = mock.fn(async () => 0);
+        const { em, createMock, flushMock } = createMockEntityManager();
         const service = new EnrollmentsService(
           { eval: evalMock, zrem: zremMock } as unknown as RedisService,
           createMockAppConfigService() as AppConfigService,
+          em,
+          new EnrollmentStateMachineService(),
         );
 
         try {
@@ -654,6 +752,8 @@ describe('EnrollmentsModule unit tests', () => {
             error,
             evalCount: evalMock.mock.callCount(),
             zremCount: zremMock.mock.callCount(),
+            createCount: createMock.mock.callCount(),
+            flushCount: flushMock.mock.callCount(),
           });
         }
       }
@@ -663,9 +763,13 @@ describe('EnrollmentsModule unit tests', () => {
         error: unknown;
         evalCount: number;
         zremCount: number;
+        createCount: number;
+        flushCount: number;
       }>) {
         assert.equal(item.evalCount, 1);
         assert.equal(item.zremCount, 0);
+        assert.equal(item.createCount, 0);
+        assert.equal(item.flushCount, 0);
         assert.ok(item.error instanceof AppException);
         assert.equal(item.error.code, 'OTP_VERIFY_ATTEMPTS_EXCEEDED');
         assert.equal(item.error.getStatus(), HttpStatus.TOO_MANY_REQUESTS);
@@ -676,6 +780,117 @@ describe('EnrollmentsModule unit tests', () => {
         assert.equal(item.error.details, undefined);
       }
     });
+
+    it('propagates database persistence errors after OTP consumption without swallowing them', async () => {
+      // Arrange
+      const phoneNumber = '09123456789';
+      const otp = '482910';
+      const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
+      const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
+      const dbError = new Error('PG_INSERT_FAILED');
+      const evalMock = mock.fn<
+        (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
+      >(async (script) => {
+        if (script.includes("redis.call('ZREM'")) {
+          return 1;
+        }
+        return ['OK', otpHash] as const;
+      });
+      const { em, createMock, flushMock } = createMockEntityManager(async () => {
+        throw dbError;
+      });
+      const service = new EnrollmentsService(
+        { eval: evalMock } as unknown as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        em,
+        new EnrollmentStateMachineService(),
+      );
+      let caughtError: unknown;
+
+      // Act
+      try {
+        await service.verifyChallenge(phoneNumber, otp);
+        assert.fail('Expected verifyChallenge to propagate database error');
+      } catch (error) {
+        caughtError = error;
+      }
+
+      // Assert
+      assert.equal(caughtError, dbError);
+      assert.equal(evalMock.mock.callCount(), 2);
+      assert.equal(createMock.mock.callCount(), 1);
+      assert.equal(flushMock.mock.callCount(), 1);
+    });
+
+    it('returns existing active enrollment without creating a second one and flushes EXPIRED first when due', async () => {
+      // Arrange
+      const phoneNumber = '09123456789';
+      const otp = '482910';
+      const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
+      const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
+      const makeEvalMock = () =>
+        mock.fn<(script: string, keys: string[], args: Array<string | number>) => Promise<unknown>>(
+          async (script) => {
+            if (script.includes("redis.call('ZREM'")) {
+              return 1;
+            }
+            return ['OK', otpHash] as const;
+          },
+        );
+
+      const activeExisting = new Enrollment();
+      activeExisting.id = '7';
+      activeExisting.publicId = '0195a3d4-7c1b-7000-8000-000000000007';
+      activeExisting.phoneNumber = phoneNumber;
+      activeExisting.status = EnrollmentStatus.PENDING_REVIEW;
+      activeExisting.currentStep = EnrollmentStep.COMPLETED;
+      activeExisting.expiresAt = new Date('2020-01-01T00:00:00.000Z');
+      const activeEm = createMockEntityManager({ existing: activeExisting });
+      const activeService = new EnrollmentsService(
+        { eval: makeEvalMock() } as unknown as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        activeEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      const dueExisting = new Enrollment();
+      dueExisting.id = '8';
+      dueExisting.publicId = '0195a3d4-7c1b-7000-8000-000000000008';
+      dueExisting.phoneNumber = phoneNumber;
+      dueExisting.status = EnrollmentStatus.IN_PROGRESS;
+      dueExisting.currentStep = EnrollmentStep.FULL_NAME;
+      dueExisting.expiresAt = new Date('2020-01-01T00:00:00.000Z');
+      const expiredEvents: string[] = [];
+      const expiredEm = createMockEntityManager({
+        existing: dueExisting,
+        flushImpl: async (callCount) => {
+          expiredEvents.push(`flush#${callCount}:oldStatus=${dueExisting.status}`);
+        },
+      });
+      const expiredService = new EnrollmentsService(
+        { eval: makeEvalMock() } as unknown as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        expiredEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      // Act
+      const activeDto = await activeService.verifyChallenge(phoneNumber, otp);
+      const expiredDto = await expiredService.verifyChallenge(phoneNumber, otp);
+
+      // Assert
+      assert.equal(activeDto.publicId, '0195a3d4-7c1b-7000-8000-000000000007');
+      assert.equal(activeDto.status, EnrollmentStatus.PENDING_REVIEW);
+      assert.equal(activeEm.createMock.mock.callCount(), 0);
+      assert.equal(activeEm.flushMock.mock.callCount(), 0);
+
+      assert.equal(dueExisting.status, EnrollmentStatus.EXPIRED);
+      assert.equal(expiredDto.publicId, '0195a3d4-7c1b-7000-8000-000000000101');
+      assert.equal(expiredDto.status, EnrollmentStatus.INITIAL);
+      assert.equal(expiredEm.createMock.mock.callCount(), 1);
+      assert.equal(expiredEm.flushMock.mock.callCount(), 2);
+      assert.deepEqual(expiredEvents, ['flush#1:oldStatus=EXPIRED', 'flush#2:oldStatus=EXPIRED']);
+    });
   });
 
   describe('EnrollmentsController', () => {
@@ -685,10 +900,12 @@ describe('EnrollmentsModule unit tests', () => {
       t.after(() => debugLogMock.mock.restore());
       const evalMock = mock.fn(async () => 'OK' as const);
       const setStringMock = mock.fn(async () => undefined);
+      const { em } = createMockEntityManager();
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [EnrollmentsController],
         providers: [
           EnrollmentsService,
+          EnrollmentStateMachineService,
           {
             provide: RedisService,
             useValue: { eval: evalMock, setString: setStringMock },
@@ -696,6 +913,10 @@ describe('EnrollmentsModule unit tests', () => {
           {
             provide: AppConfigService,
             useValue: createMockAppConfigService(),
+          },
+          {
+            provide: EntityManager,
+            useValue: em,
           },
         ],
       }).compile();
@@ -734,7 +955,7 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(ttlSeconds, 120);
     });
 
-    it('delegates challenge verification to EnrollmentsService and returns void', async () => {
+    it('delegates challenge verification to EnrollmentsService and returns EnrollmentStateResponseDto', async () => {
       // Arrange
       const phoneNumber = '09123456789';
       const otp = '482910';
@@ -750,10 +971,12 @@ describe('EnrollmentsModule unit tests', () => {
         }
         return ['OK', otpHash] as const;
       });
+      const { em, createMock, flushMock } = createMockEntityManager();
       const moduleRef: TestingModule = await Test.createTestingModule({
         controllers: [EnrollmentsController],
         providers: [
           EnrollmentsService,
+          EnrollmentStateMachineService,
           {
             provide: RedisService,
             useValue: { eval: evalMock },
@@ -761,6 +984,10 @@ describe('EnrollmentsModule unit tests', () => {
           {
             provide: AppConfigService,
             useValue: createMockAppConfigService(),
+          },
+          {
+            provide: EntityManager,
+            useValue: em,
           },
         ],
       }).compile();
@@ -770,7 +997,12 @@ describe('EnrollmentsModule unit tests', () => {
       const result = await controller.verify({ phoneNumber, otp });
 
       // Assert
-      assert.equal(result, undefined);
+      assert.deepEqual(result, {
+        publicId: '0195a3d4-7c1b-7000-8000-000000000101',
+        status: EnrollmentStatus.INITIAL,
+        currentStep: EnrollmentStep.NATIONAL_CODE,
+        expiresAt: '2026-12-11T12:00:00.000Z',
+      });
       assert.equal(evalMock.mock.callCount(), 2);
       assert.deepEqual(evalMock.mock.calls[0].arguments[1], [
         key,
@@ -782,6 +1014,9 @@ describe('EnrollmentsModule unit tests', () => {
         verifyHourlyKey,
         verifyMissingKey,
       ]);
+      assert.equal(createMock.mock.callCount(), 1);
+      assert.deepEqual(createMock.mock.calls[0].arguments, [Enrollment, { phoneNumber }]);
+      assert.equal(flushMock.mock.callCount(), 1);
     });
   });
 });
