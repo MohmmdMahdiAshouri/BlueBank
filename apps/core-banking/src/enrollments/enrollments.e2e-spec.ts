@@ -14,10 +14,11 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../app.module';
+import { Public } from '../auth/decorators/public.decorator';
 import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../common/result/api-result.types';
 import { AppConfigService } from '../config/app-config.service';
-import type { Env } from '../config/env.config';
+import { validateEnv, type Env } from '../config/env.config';
 import type { EnrollmentStateResponseDto } from './enrollment-state.schema';
 import { Enrollment } from './entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
@@ -45,6 +46,7 @@ const E2E_TEST_PHONE_NUMBERS = [
   '09125554433',
 ];
 
+@Public()
 @Controller('probe-enrollment-optimistic-lock')
 class OptimisticLockProbeController {
   constructor(
@@ -69,6 +71,7 @@ function createMockConfigService(): {
   get: <K extends keyof Env>(key: K) => Env[K];
 } {
   const values: Env = {
+    ...validateEnv({}),
     NODE_ENV: 'development',
     HOST: '127.0.0.1',
     PORT: 4000,

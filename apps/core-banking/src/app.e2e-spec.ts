@@ -21,6 +21,7 @@ import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { z } from 'zod';
 import { AppModule } from './app.module';
+import { Public } from './auth/decorators/public.decorator';
 import { AppException } from './common/exceptions/app.exception';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe';
 import { REDIS_CLIENT } from './common/redis/redis.constants';
@@ -28,7 +29,7 @@ import { RedisService } from './common/redis/redis.service';
 import type { ApiErrorResponse, ApiSuccessResponse } from './common/result/api-result.types';
 import { ResultMessage } from './common/result/result.decorators';
 import { AppConfigService } from './config/app-config.service';
-import type { Env } from './config/env.config';
+import { validateEnv, type Env } from './config/env.config';
 import type { HealthResponse } from './health.controller';
 import { resolveRequestId } from './logging/request-id';
 
@@ -42,6 +43,7 @@ const probeBodySchema = z.object({
 
 type ProbeBodyDto = z.infer<typeof probeBodySchema>;
 
+@Public()
 @Controller('probe-versioned')
 class VersionedTestController {
   @Get()
@@ -50,6 +52,7 @@ class VersionedTestController {
   }
 }
 
+@Public()
 @Controller('probe-errors')
 class ErrorProbeTestController {
   @Post('validate')
@@ -93,6 +96,7 @@ function createMockConfigService(overrides: Partial<Env> = {}): {
   get: <K extends keyof Env>(key: K) => Env[K];
 } {
   const values: Env = {
+    ...validateEnv({}),
     NODE_ENV: 'development',
     HOST: '127.0.0.1',
     PORT: 4000,

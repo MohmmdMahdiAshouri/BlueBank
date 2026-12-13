@@ -8,7 +8,7 @@ import type Redis from 'ioredis';
 import type { RedisStatus, ScanStreamOptions } from 'ioredis';
 import { AppConfigModule } from '../../config/app-config.module';
 import { AppConfigService } from '../../config/app-config.service';
-import type { Env } from '../../config/env.config';
+import { validateEnv, type Env } from '../../config/env.config';
 import { InjectRedis, REDIS_CLIENT } from './redis.constants';
 import { createRedisRetryStrategy, RedisModule } from './redis.module';
 import { RedisService } from './redis.service';
@@ -97,6 +97,7 @@ function createMockAppConfigService(overrides: Partial<Env> = {}): {
   get: <K extends keyof Env>(key: K) => Env[K];
 } {
   const values: Env = {
+    ...validateEnv({}),
     NODE_ENV: 'development',
     HOST: '127.0.0.1',
     PORT: 4000,

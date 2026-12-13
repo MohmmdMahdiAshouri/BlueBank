@@ -40,7 +40,7 @@ export const ENROLLMENT_STATUS_TRANSITIONS: Record<EnrollmentStatus, readonly En
   {
     [EnrollmentStatus.INITIAL]: [EnrollmentStatus.IN_PROGRESS, EnrollmentStatus.EXPIRED],
     [EnrollmentStatus.IN_PROGRESS]: [EnrollmentStatus.PENDING_REVIEW, EnrollmentStatus.EXPIRED],
-    [EnrollmentStatus.PENDING_REVIEW]: [],
+    [EnrollmentStatus.PENDING_REVIEW]: [EnrollmentStatus.APPROVED, EnrollmentStatus.REJECTED],
     [EnrollmentStatus.EXPIRED]: [],
     [EnrollmentStatus.REJECTED]: [],
     [EnrollmentStatus.APPROVED]: [],

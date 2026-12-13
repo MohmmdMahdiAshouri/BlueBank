@@ -6,8 +6,13 @@ import { resolveRequestId } from './request-id';
 const REDACTED_PATHS = [
   'req.headers.authorization',
   'req.headers.cookie',
+  'req.headers.dpop',
+  'req.headers["x-step-up-token"]',
   'headers.authorization',
   'headers.cookie',
+  'headers.dpop',
+  'headers["x-step-up-token"]',
+  'res.headers["set-cookie"]',
 ];
 
 export function createPinoHttpOptions(

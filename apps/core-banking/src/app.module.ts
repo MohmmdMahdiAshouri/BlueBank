@@ -3,6 +3,11 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { minutes, seconds, ThrottlerModule } from '@nestjs/throttler';
 import type Redis from 'ioredis';
 import { LoggerModule } from 'nestjs-pino';
+import { AuthModule } from './auth/auth.module';
+import { CoolingOffGuard } from './auth/guards/cooling-off.guard';
+import { DpopAuthGuard } from './auth/guards/dpop-auth.guard';
+import { ScopesGuard } from './auth/guards/scopes.guard';
+import { StepUpGuard } from './auth/guards/step-up.guard';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { DatabaseModule } from './common/database/database.module';
 import { REDIS_CLIENT } from './common/redis/redis.constants';
@@ -15,6 +20,7 @@ import { AppConfigService } from './config/app-config.service';
 import { EnrollmentsModule } from './enrollments/enrollments.module';
 import { HealthController } from './health.controller';
 import { createPinoHttpOptions } from './logging/pino.config';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -50,6 +56,8 @@ import { createPinoHttpOptions } from './logging/pino.config';
         storage: new RedisThrottlerStorage(redisClient),
       }),
     }),
+    UsersModule,
+    AuthModule,
     EnrollmentsModule,
   ],
   controllers: [HealthController],
@@ -65,6 +73,22 @@ import { createPinoHttpOptions } from './logging/pino.config';
     {
       provide: APP_GUARD,
       useClass: AppThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: DpopAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: CoolingOffGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: StepUpGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ScopesGuard,
     },
   ],
 })

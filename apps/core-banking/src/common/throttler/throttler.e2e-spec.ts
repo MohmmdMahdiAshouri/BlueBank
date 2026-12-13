@@ -15,8 +15,9 @@ import { ThrottlerStorage, seconds } from '@nestjs/throttler';
 import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../../app.module';
+import { Public } from '../../auth/decorators/public.decorator';
 import { AppConfigService } from '../../config/app-config.service';
-import type { Env } from '../../config/env.config';
+import { validateEnv, type Env } from '../../config/env.config';
 import { resolveRequestId } from '../../logging/request-id';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import { RedisService } from '../redis/redis.service';
@@ -24,6 +25,7 @@ import type { ApiErrorResponse, ApiSuccessResponse } from '../result/api-result.
 import { RateLimit } from './rate-limit.decorator';
 import { RedisThrottlerStorage } from './redis-throttler.storage';
 
+@Public()
 @Controller('probe-throttle')
 class ThrottleProbeController {
   @Get()
@@ -38,6 +40,7 @@ class ThrottleProbeController {
   }
 }
 
+@Public()
 @Controller('probe-throttle-secondary')
 class SecondaryThrottleProbeController {
   @Get()
@@ -46,6 +49,7 @@ class SecondaryThrottleProbeController {
   }
 }
 
+@Public()
 @RateLimit({ scope: 'global', short: { limit: 6 } })
 @Controller('probe-throttle-global')
 class GlobalThrottleProbeController {
@@ -70,6 +74,7 @@ function createMockConfigService(overrides: Partial<Env> = {}): {
   get: <K extends keyof Env>(key: K) => Env[K];
 } {
   const values: Env = {
+    ...validateEnv({}),
     NODE_ENV: 'development',
     HOST: '127.0.0.1',
     PORT: 4000,

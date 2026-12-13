@@ -630,3 +630,61 @@
 - **سادگی و یکتایی منبع حقیقت**: قوانین انقضا و چرخه حیات در یک ماشین حالت قابل تست متمرکز شده و PostgreSQL سلامت یکتایی داده‌های فعال را تضمین می‌کند.
 - **بازسازی ولوم در ارتقای محلی**: محیط‌های دارای ولوم دیتای PostgreSQL 17 برای مهاجرت به نسخه ۱۸ نیازمند بازسازی یا ارتقای ولوم هستند.
 - **تاکید بر مصرف اتمیک Redis پیش از `verify`**: مسیر `verifyChallenge` به جریان مستقیم `findOne` / `flush` بدون `transactional` اضافه متکی است؛ بنابراین در صورت عبور دو درخواست متوالی جداگانه، خطای یکتایی ایندکس جزئی به‌عنوان آخرین سد عمل می‌کند.
+
+---
+
+## ADR 0014: معماری احراز هویت و امنیت مالی مشتریان (`AuthModule`) با JWT/DPoP، چرخش Refresh Token، WebAuthn/Passkey، Step-Up Dynamic Linking و هم‌پیوندی با `EnrollmentsModule`
+
+- **وضعیت**: پذیرفته‌شده (Accepted)
+- **تاریخ**: ۲۰۲۶-۱۲-۱۱
+- **ذینفعان**: تیم بک‌اند (`core-banking`)، مهندسی امنیت، تیم‌های فرانت‌اند (`client` و `panel`)، QA
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+با پیشروی فرایند ثبت‌نام و احراز هویت اولیه (`EnrollmentsModule`) و حرکت به‌سوی عملیات مالی در سرویس `core-banking`، نبود یک لایه احراز هویت و مجوزدهی در تراز نئوبانک چالش‌های زیر را ایجاد می‌کرد:
+
+1. **خطر سرقت و بازپخش توکن (Token Theft & Replay)**: توکن‌های Bearer سنتی در صورت نشت از کلاینت یا شبکه، در هر دستگاهی قابل استفاده هستند و کنترل نشست در مقش توزیع‌شده بدون ابطال متمرکز `sid` ممکن نیست.
+2. **نبود مرز مشخص بین پرونده موقت ثبت‌نام (`Enrollment`) و حساب مشتری (`User` / `AuthCredential`)**: نگهداری وضعیت تایید هویت مشتری، قفل ورود و نشست‌های فعال درون جدول `enrollments` باعث درهم‌تنیدگی چرخه موقت KYC با هویت پایدار مشتری و ایجاد وابستگی دایره‌ای بین ماژول‌ها می‌شد.
+3. **نیاز به تایید صریح تراکنش‌های حساس (Step-Up & Dynamic Linking) و کنترل ریسک پس از بازیابی (Anti-ATO)**: اتکا به ورود اولیه برای انتقال وجه یا تغییر محدودیت‌ها کافی نیست و تغییر مبلغ یا حساب مقصد پس از تایید بیومتریک باید در لایه سرور مسدود شود؛ همچنین پس از بازنشانی رمز عبور یا ثبت دستگاه جدید، محدودسازی موقت عملیات پرریسک ضروری است.
+4. **رعایت سیاست زنجیره تامین (ADR 0009) و ساختار پاسخ/خطا (ADR 0008 / Fastify 5)**: پیاده‌سازی احراز هویت باید بدون افزودن باینری‌های Native ناخواسته و کاملاً سازگار با `ResultInterceptor`، پیام‌های خطای فارسی `AppException` و `BaseEntity` انجام شود.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+تصمیم گرفته شد زیرساخت احراز هویت مشتریان در `apps/core-banking` بر پایه ساختار و قواعد زیر پیاده‌سازی شود:
+
+1. **مرزبندی `Enrollments` ← `Users` ← `Auth` و اشتراک زیرساخت رمزنگاری بومی**:
+   - افزودن ماژول [users.module.ts](apps/core-banking/src/users/users.module.ts) و موجودیت [user.entity.ts](apps/core-banking/src/users/entities/user.entity.ts) (با ارث‌بری از `BaseEntity` و `publicId` از نوع `uuidv7()`) به همراه `AuthProvisioningService` و `EnrollmentApprovalService` جهت تبدیل اتمیک `Enrollment (APPROVED)` به `User` و `AuthCredential` در یک تراکنش PostgreSQL.
+   - استخراج توابع بومی `node:crypto` (`argon2('argon2id')` مطابق ADR 0009)، `iranianMobileSchema` و موتور چالش OTP بر پایه Redis Lua به `src/common/` برای استفاده مشترک در `EnrollmentsModule` و `AuthModule` بدون افزودن پکیج باینری `argon2`.
+2. **توکن‌های نامتقارن (`jose@^6.3.1`)، کلیدگردانی JWKS و اتصال DPoP (RFC 9449)**:
+   - صدور Access Token کوتاه‌عمر با امضای نامتقارن (`EdDSA` یا `ES256`)، هدر `kid`، شناسه عمومی `sub` (`User.publicId`)، شناسه نشست `sid` (`AuthSession.sid`)، اسکوپ‌های پایه و `cnf: { jkt }`.
+   - انتشار کلیدهای عمومی در `GET /api/v1/auth/.well-known/jwks.json` (با `@BypassResult()`) همراه با پشتیبانی از چرخش کلید بدون قطعی (`AUTH_JWT_VERIFICATION_KEYS_JSON`).
+   - تایید DPoP Proof در `DpopAuthGuard` و `DpopProofService` (`typ: dpop+jwt`، الگوریتم‌های نامتقارن مجاز، رد وجود فیلدهای کلید خصوصی در `jwk`، تطابق `htm`/`htu`/`ath`/`jkt` و `iat ±60s`) به همراه حفاظت ضدبازپخش اتمیک Redis `SET dpop:jti:<jti> 1 EX 60 NX` پس از اعتبارسنجی امضا.
+3. **Refresh Token مات با Rotation، تشخیص Reuse و Fastify Cookie (`@fastify/cookie@^11.1.5`)**:
+   - نگهداری فقط هش SHA-256 توکن تصادفی ۶۴ بایتی در `auth_sessions` و ارسال کوکی با ویژگی‌های `HttpOnly`، `SameSite=Strict`، `Secure` و `Path=/api/v1/auth/refresh`.
+   - قفل ردیف نشست (`LockMode.PESSIMISTIC_WRITE`) هنگام چرخش؛ در صورت شناسایی استفاده مجدد از توکن چرخیده یا باطل‌شده، کل `familyId` در PostgreSQL به `COMPROMISED` تغییر کرده، تمام `sid`های آن خانواده در Redis (`revoked:sid:<sid>`) ثبت می‌شوند و رویداد `TOKEN_REUSE_DETECTED` پیش از پرتاب خطا در `SecurityAuditLog` ثبت (Commit) می‌گردد.
+4. **گاردهای سراسری مرتب‌شده، WebAuthn/Passkeys (`@simplewebauthn/server@^14.2.0`)، Step-Up Dynamic Linking و Cooling-Off**:
+   - ثبت گاردهای سراسری در [app.module.ts](apps/core-banking/src/app.module.ts) به ترتیب `AppThrottlerGuard` ← `DpopAuthGuard` (با بای‌پس `@Public()`) ← `CoolingOffGuard` ← `StepUpGuard` ← `ScopesGuard`.
+   - استفاده از `@simplewebauthn/server` با `userVerification: 'required'`، ذخیره چالش‌ها با TTL در Redis و کنترل `counter` ضدکلون.
+   - گره‌زدن چالش Step-Up به `SHA-256(action + ':' + canonical(payloadSummary))` و مصرف اتمیک یک‌بارمصرف `X-Step-Up-Token` از طریق اسکریپت Lua در `StepUpGuard` پیش از بررسی نهایی اسکوپ‌ها در `ScopesGuard`.
+   - فعال‌سازی خودکار کلید ۲۴ ساعته `cooldown:user:<userPublicId>` پس از `forgot-password` یا ثبت Passkey جدید، به همراه بازیابی موبایل‌محور بدون افشای موجودیت کاربر (Anti-Enumeration) و اینترفیس `SmsProvider`.
+   - پوشاندن هدرهای `dpop`، `x-step-up-token` و `set-cookie` در [pino.config.ts](apps/core-banking/src/logging/pino.config.ts).
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **مقاومت بالا در برابر سرقت و بازپخش توکن**: توکن سرقت‌شده بدون کلید خصوصی DPoP فاقد اعتبار است و هرگونه استفاده مجدد از Refresh Token کل خانواده نشست را بلافاصله مسدود می‌کند.
+- **حفاظت تراکنشی با Dynamic Linking و Cooling-Off**: تغییر مبلغ یا حساب مقصد پس از تایید بیومتریک ناممکن است و ریسک تصاحب حساب (ATO) پس از تغییر رمز یا افزودن دستگاه محدود می‌شود.
+- **یکپارچگی کامل با ساختار سرویس**: رعایت ADR 0008 (پوشش پاسخ و پیام فارسی خطا)، ADR 0009 (عدم افزودن وابستگی C++ `argon2`)، ADR 0010 (مصرف اتمیک Lua)، ADR 0012 (MikroORM Migration-Only) و ADR 0013 (`uuidv7`).
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **افزوده شدن ۳ وابستگی جدید (`@fastify/cookie@^11.1.5`، `jose@^6.3.1`، `@simplewebauthn/server@^14.2.0`)**: نیازمند پایش سازگاری ESM با `require(esm)` در بیلد CommonJS SWC (مطابق ADR 0012) و بررسی مداوم CVEها.
+- **سربار مدیریت وضعیت در Redis**: ابطال آنی نشست‌ها (`revoked:sid`), ضدبازپخش DPoP (`dpop:jti`) و دوره Cooling-Off نیازمند دسترسی‌پذیری مداوم Redis هستند (سیاست Fail-Closed).
+- **به‌روزرسانی تست‌های E2E فعلی**: به دلیل سراسری شدن `DpopAuthGuard` و توسعه اسکیمای `env.config.ts`، کنترلرهای آزمایشی و Mockهای `AppConfigService` در فایل‌های تست موجود به‌روزرسانی شدند.
