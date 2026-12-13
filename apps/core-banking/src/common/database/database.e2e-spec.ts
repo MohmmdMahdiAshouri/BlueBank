@@ -9,14 +9,16 @@ import { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../../app.module';
+import { Public } from '../../auth/decorators/public.decorator';
 import { AppConfigService } from '../../config/app-config.service';
-import type { Env } from '../../config/env.config';
+import { validateEnv, type Env } from '../../config/env.config';
 import type { HealthResponse } from '../../health.controller';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import { RedisService } from '../redis/redis.service';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../result/api-result.types';
 import { DatabaseService } from './database.service';
 
+@Public()
 @Controller('probe-db-context')
 class DbContextProbeController {
   constructor(
@@ -51,6 +53,7 @@ function createMockConfigService(overrides: Partial<Env> = {}): {
   get: <K extends keyof Env>(key: K) => Env[K];
 } {
   const values: Env = {
+    ...validateEnv({}),
     NODE_ENV: 'development',
     HOST: '127.0.0.1',
     PORT: 4000,

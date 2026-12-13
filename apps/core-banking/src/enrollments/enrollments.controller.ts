@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Public } from '../auth/decorators/public.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../common/throttler/rate-limit.decorator';
 import { ApiEndpoint } from '../docs/api-endpoint.decorator';
@@ -12,6 +13,7 @@ import { type EnrollmentVerifyDto, enrollmentVerifySchema } from './enrollment-v
 import { EnrollmentsService } from './enrollments.service';
 
 @ApiTags('Enrollments')
+@Public()
 @Controller('enrollments')
 export class EnrollmentsController {
   constructor(private readonly enrollmentsService: EnrollmentsService) {}

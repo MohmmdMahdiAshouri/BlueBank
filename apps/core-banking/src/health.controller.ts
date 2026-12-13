@@ -2,6 +2,7 @@ import { Controller, Get, HttpStatus, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { z } from 'zod';
+import { Public } from './auth/decorators/public.decorator';
 import { DatabaseService } from './common/database/database.service';
 import { AppException } from './common/exceptions/app.exception';
 import { ApiEndpoint } from './docs/api-endpoint.decorator';
@@ -15,6 +16,7 @@ const healthResponseSchema = z.object({
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
 @ApiTags('Health')
+@Public()
 @SkipThrottle({ short: true, long: true })
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {

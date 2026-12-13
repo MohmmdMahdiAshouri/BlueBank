@@ -24,6 +24,18 @@ export class EnrollmentStateMachineService {
     return true;
   }
 
+  approve(enrollment: Enrollment): void {
+    if (enrollment.status !== EnrollmentStatus.PENDING_REVIEW) {
+      throw new AppException(
+        'ENROLLMENT_NOT_PENDING_REVIEW',
+        HttpStatus.CONFLICT,
+        'تنها پرونده‌های در انتظار بررسی قابل تایید نهایی هستند',
+      );
+    }
+
+    this.transitionTo(enrollment, EnrollmentStatus.APPROVED);
+  }
+
   executeStep(enrollment: Enrollment, step: EnrollmentStep, now: Date, apply: () => void): void {
     this.assertCanExecuteStep(enrollment, step, now);
     apply();

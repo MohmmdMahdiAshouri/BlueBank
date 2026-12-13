@@ -9,6 +9,14 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 end
 return 0
 `;
+const GET_AND_UNLINK_SCRIPT = `
+local val = redis.call('GET', KEYS[1])
+if val then
+  redis.call('UNLINK', KEYS[1])
+  return val
+end
+return nil
+`;
 
 function assertPositiveIntegerTtl(ttlSeconds: number): void {
   if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
@@ -26,6 +34,11 @@ export class RedisService {
 
   async getString(key: string): Promise<string | null> {
     return this.client.get(key);
+  }
+
+  async getDelString(key: string): Promise<string | null> {
+    const result = await this.client.eval(GET_AND_UNLINK_SCRIPT, 1, key);
+    return typeof result === 'string' ? result : null;
   }
 
   async setString(key: string, value: string, ttlSeconds?: number): Promise<void> {

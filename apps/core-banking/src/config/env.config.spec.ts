@@ -1,6 +1,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable, Module } from '@nestjs/common';
@@ -65,6 +66,24 @@ describe('env configuration', () => {
       THROTTLE_LONG_LIMIT: 100,
       THROTTLE_LONG_BLOCK_SECONDS: 3600,
       ENROLLMENT_CHALLENGE_SECRET: 'bluebank-dev-enrollment-challenge-secret-change-me',
+      AUTH_JWT_SIGNING_ALG: 'EdDSA',
+      AUTH_JWT_ISSUER: 'bluebank-core-banking',
+      AUTH_JWT_AUDIENCE: 'bluebank-customer-api',
+      AUTH_JWT_ACTIVE_KID: 'bluebank-dev-eddsa-1',
+      AUTH_JWT_PRIVATE_KEY_PEM:
+        '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEINs/ufj20BfKRJR62q8Xhw8Vpii9bCe2hqA0jWuxxmEo\n-----END PRIVATE KEY-----',
+      AUTH_JWT_VERIFICATION_KEYS: [],
+      AUTH_ACCESS_TTL_SECONDS: 300,
+      AUTH_REFRESH_TTL_SECONDS: 604_800,
+      AUTH_PASSWORD_PEPPER: 'bluebank-dev-password-pepper-change-me-32!',
+      AUTH_OTP_SECRET: 'bluebank-dev-auth-otp-secret-change-me-32!!',
+      AUTH_COOKIE_NAME: 'bb_rt',
+      AUTH_COOKIE_SECURE: false,
+      AUTH_WEBAUTHN_RP_ID: 'localhost',
+      AUTH_WEBAUTHN_RP_NAME: 'BlueBank',
+      AUTH_WEBAUTHN_RP_ORIGINS: ['http://localhost:3000'],
+      AUTH_STEP_UP_TOKEN_TTL_SECONDS: 60,
+      AUTH_COOLING_OFF_TTL_SECONDS: 86_400,
     });
     assert.equal(parsed.REDIS_PASSWORD, undefined);
     assert.equal(typeof parsed.PORT, 'number');
@@ -74,6 +93,10 @@ describe('env configuration', () => {
 
   it('coerces PORT, BODY_LIMIT, parses CORS_ORIGINS list, and parses TRUST_PROXY when valid values are provided', () => {
     // Arrange
+    const { privateKey } = generateKeyPairSync('ed25519', {
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
     const rawEnv = {
       NODE_ENV: 'production',
       HOST: ' 127.0.0.1 ',
@@ -96,6 +119,12 @@ describe('env configuration', () => {
       THROTTLE_LONG_LIMIT: '500',
       THROTTLE_LONG_BLOCK_SECONDS: '7200',
       ENROLLMENT_CHALLENGE_SECRET: '  prod-enrollment-secret-key-with-32-plus-chars  ',
+      AUTH_JWT_ACTIVE_KID: 'prod-key-2026-01',
+      AUTH_JWT_PRIVATE_KEY_PEM: privateKey,
+      AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
+      AUTH_OTP_SECRET: 'prod-auth-otp-secret-key-with-32-plus-chars',
+      AUTH_WEBAUTHN_RP_ID: 'app.bluebank.local',
+      AUTH_WEBAUTHN_RP_ORIGINS: 'https://app.bluebank.local',
     };
 
     // Act
@@ -125,17 +154,43 @@ describe('env configuration', () => {
       THROTTLE_LONG_LIMIT: 500,
       THROTTLE_LONG_BLOCK_SECONDS: 7200,
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
+      AUTH_JWT_SIGNING_ALG: 'EdDSA',
+      AUTH_JWT_ISSUER: 'bluebank-core-banking',
+      AUTH_JWT_AUDIENCE: 'bluebank-customer-api',
+      AUTH_JWT_ACTIVE_KID: 'prod-key-2026-01',
+      AUTH_JWT_PRIVATE_KEY_PEM: privateKey.trim(),
+      AUTH_JWT_VERIFICATION_KEYS: [],
+      AUTH_ACCESS_TTL_SECONDS: 300,
+      AUTH_REFRESH_TTL_SECONDS: 604_800,
+      AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
+      AUTH_OTP_SECRET: 'prod-auth-otp-secret-key-with-32-plus-chars',
+      AUTH_COOKIE_NAME: 'bb_rt',
+      AUTH_COOKIE_SECURE: true,
+      AUTH_WEBAUTHN_RP_ID: 'app.bluebank.local',
+      AUTH_WEBAUTHN_RP_NAME: 'BlueBank',
+      AUTH_WEBAUTHN_RP_ORIGINS: ['https://app.bluebank.local'],
+      AUTH_STEP_UP_TOKEN_TTL_SECONDS: 60,
+      AUTH_COOLING_OFF_TTL_SECONDS: 86_400,
     });
   });
 
   it('uses explicit LOG_LEVEL when provided and rejects invalid LOG_LEVEL values', () => {
     // Arrange
+    const { privateKey } = generateKeyPairSync('ed25519', {
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
     const validDevOverride = { NODE_ENV: 'development', LOG_LEVEL: 'warn' };
     const validProdOverride = {
       NODE_ENV: 'production',
+      CLIENT_URL: 'https://app.bluebank.local',
       CORS_ORIGINS: 'https://app.bluebank.local',
       DATABASE_URL: 'postgresql://prod_user:secret@db.bluebank.internal:5432/core_banking',
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
+      AUTH_JWT_ACTIVE_KID: 'prod-key-2026-01',
+      AUTH_JWT_PRIVATE_KEY_PEM: privateKey,
+      AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
+      AUTH_OTP_SECRET: 'prod-auth-otp-secret-key-with-32-plus-chars',
       LOG_LEVEL: 'debug',
     };
     const invalidLogLevel = { LOG_LEVEL: 'verbose' };
@@ -620,5 +675,41 @@ describe('env configuration', () => {
     // Assert
     assert.equal(loaded.DATABASE_URL, 'postgresql://u:p@localhost:5432/dev_db');
     assert.equal(loaded.PORT, 4001);
+  });
+
+  it('rejects insecure or missing Auth JWT, cookie, pepper, and WebAuthn settings in production', () => {
+    // Arrange
+    const { privateKey: ecPrivateKey } = generateKeyPairSync('ec', {
+      namedCurve: 'prime256v1',
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const badProdEnv = {
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://app.bluebank.local',
+      DATABASE_URL: 'postgresql://prod:secret@db.internal:5432/bluebank',
+      ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
+      AUTH_JWT_SIGNING_ALG: 'EdDSA',
+      AUTH_JWT_PRIVATE_KEY_PEM: ecPrivateKey,
+      AUTH_COOKIE_SECURE: 'false',
+      AUTH_WEBAUTHN_RP_ORIGINS: 'http://localhost:3000',
+    };
+    let caughtError: unknown;
+
+    // Act
+    try {
+      validateEnv(badProdEnv);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    // Assert
+    assert.ok(caughtError instanceof Error);
+    assert.match(caughtError.message, /- AUTH_JWT_ACTIVE_KID:/);
+    assert.match(caughtError.message, /- AUTH_JWT_PRIVATE_KEY_PEM:/);
+    assert.match(caughtError.message, /- AUTH_PASSWORD_PEPPER:/);
+    assert.match(caughtError.message, /- AUTH_OTP_SECRET:/);
+    assert.match(caughtError.message, /- AUTH_COOKIE_SECURE:/);
+    assert.match(caughtError.message, /- AUTH_WEBAUTHN_RP_ORIGINS:/);
   });
 });

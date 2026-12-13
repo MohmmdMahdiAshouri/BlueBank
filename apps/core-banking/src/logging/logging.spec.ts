@@ -12,7 +12,7 @@ import {
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Logger, LoggerModule } from 'nestjs-pino';
-import type { Env } from '../config/env.config';
+import { validateEnv, type Env } from '../config/env.config';
 import { createPinoHttpOptions } from './pino.config';
 import { resolveRequestId } from './request-id';
 
@@ -94,6 +94,7 @@ describe('Pino logging configuration', () => {
     const mockConfig = {
       get: <K extends keyof Env>(key: K): Env[K] => {
         const values: Env = {
+          ...validateEnv({}),
           NODE_ENV: 'production',
           HOST: '127.0.0.1',
           PORT: 4000,

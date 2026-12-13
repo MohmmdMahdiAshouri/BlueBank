@@ -12,7 +12,7 @@ import { AppModule } from '../app.module';
 import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
-import type { Env } from '../config/env.config';
+import { validateEnv, type Env } from '../config/env.config';
 import { Enrollment } from './entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
 
@@ -31,6 +31,7 @@ function createMockConfigService(): {
   get: <K extends keyof Env>(key: K) => Env[K];
 } {
   const values: Env = {
+    ...validateEnv({}),
     NODE_ENV: 'development',
     HOST: '127.0.0.1',
     PORT: 4000,

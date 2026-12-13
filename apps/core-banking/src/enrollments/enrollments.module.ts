@@ -1,14 +1,16 @@
-import { Module } from '@nestjs/common';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
-import { Enrollment } from './entities/enrollment.entity';
+import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { EnrollmentApprovalService } from './enrollment-approval.service';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
 import { EnrollmentsController } from './enrollments.controller';
 import { EnrollmentsService } from './enrollments.service';
+import { Enrollment } from './entities/enrollment.entity';
 
 @Module({
-  imports: [MikroOrmModule.forFeature([Enrollment])],
+  imports: [MikroOrmModule.forFeature([Enrollment]), AuthModule],
   controllers: [EnrollmentsController],
-  providers: [EnrollmentsService, EnrollmentStateMachineService],
-  exports: [EnrollmentsService, EnrollmentStateMachineService],
+  providers: [EnrollmentsService, EnrollmentStateMachineService, EnrollmentApprovalService],
+  exports: [EnrollmentsService, EnrollmentStateMachineService, EnrollmentApprovalService],
 })
 export class EnrollmentsModule {}
