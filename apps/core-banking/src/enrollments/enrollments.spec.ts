@@ -1,8 +1,10 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { HttpStatus, Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { verifyPassword } from '../common/crypto/argon2id.crypto';
 import { AppException } from '../common/exceptions/app.exception';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -52,6 +54,11 @@ function createMockAppConfigService(
 
 interface MockEntityManagerOptions {
   existing?: Enrollment | null;
+  findOneImpl?: (
+    entity: unknown,
+    where: Record<string, unknown>,
+    callCount: number,
+  ) => Promise<Enrollment | null>;
   flushImpl?: (callCount: number) => Promise<void>;
 }
 
@@ -59,8 +66,15 @@ function createMockEntityManager(options: MockEntityManagerOptions | (() => Prom
   const resolved: MockEntityManagerOptions =
     typeof options === 'function' ? { flushImpl: options } : options;
   let flushCount = 0;
+  let findOneCount = 0;
 
-  const findOneMock = mock.fn(async () => resolved.existing ?? null);
+  const findOneMock = mock.fn(async (entity: unknown, where: Record<string, unknown>) => {
+    findOneCount += 1;
+    if (resolved.findOneImpl) {
+      return resolved.findOneImpl(entity, where, findOneCount);
+    }
+    return resolved.existing ?? null;
+  });
   const createMock = mock.fn((_entity: unknown, data: { phoneNumber: string }) => {
     const enrollment = new Enrollment();
     enrollment.id = '101';
@@ -890,6 +904,214 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(expiredEm.createMock.mock.callCount(), 1);
       assert.equal(expiredEm.flushMock.mock.callCount(), 2);
       assert.deepEqual(expiredEvents, ['flush#1:oldStatus=EXPIRED', 'flush#2:oldStatus=EXPIRED']);
+    });
+
+    it('getEnrollmentState throws 404 when missing and lazily flushes EXPIRED when past expiresAt', async () => {
+      // Arrange
+      const missingEm = createMockEntityManager({ existing: null });
+      const missingService = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        missingEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      const expiredDue = new Enrollment();
+      expiredDue.id = '15';
+      expiredDue.publicId = '0195a3d4-7c1b-7000-8000-000000000015';
+      expiredDue.phoneNumber = '09123456789';
+      expiredDue.status = EnrollmentStatus.IN_PROGRESS;
+      expiredDue.currentStep = EnrollmentStep.BIRTH_DATE;
+      expiredDue.expiresAt = new Date(Date.now() - 1_000);
+      const expiredEm = createMockEntityManager({ existing: expiredDue });
+      const expiredService = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        expiredEm.em,
+        new EnrollmentStateMachineService(),
+      );
+      let missingError: unknown;
+
+      // Act
+      try {
+        await missingService.getEnrollmentState('0195a3d4-7c1b-7000-8000-000000000999');
+        assert.fail('Expected getEnrollmentState to throw 404');
+      } catch (error) {
+        missingError = error;
+      }
+      const state = await expiredService.getEnrollmentState(expiredDue.publicId);
+
+      // Assert
+      assert.ok(missingError instanceof AppException);
+      assert.equal(missingError.getStatus(), HttpStatus.NOT_FOUND);
+      assert.equal(missingError.code, 'ENROLLMENT_NOT_FOUND');
+      assert.equal(expiredEm.flushMock.mock.callCount(), 1);
+      assert.equal(state.status, EnrollmentStatus.EXPIRED);
+      assert.equal(state.currentStep, EnrollmentStep.BIRTH_DATE);
+    });
+
+    it('setNationalCode & setUsername reject active conflicts in service, lazily expire stale conflicts, and map UniqueConstraintViolationException to 409', async () => {
+      // Arrange
+      const makeEnrollment = (
+        id: string,
+        step: EnrollmentStep,
+        expiresOffsetMs = 60_000,
+      ): Enrollment => {
+        const entity = new Enrollment();
+        entity.id = id;
+        entity.publicId = `0195a3d4-7c1b-7000-8000-00000000000${id}`;
+        entity.phoneNumber = `0912000000${id}`;
+        entity.status = EnrollmentStatus.IN_PROGRESS;
+        entity.currentStep = step;
+        entity.expiresAt = new Date(Date.now() + expiresOffsetMs);
+        return entity;
+      };
+
+      const targetForServiceCheck = makeEnrollment('1', EnrollmentStep.NATIONAL_CODE);
+      const activeConflict = makeEnrollment('2', EnrollmentStep.FULL_NAME);
+      const serviceConflictEm = createMockEntityManager({
+        findOneImpl: async (_entity, _where, callCount) =>
+          callCount === 1 ? targetForServiceCheck : activeConflict,
+      });
+      const serviceConflictSvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        serviceConflictEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      const targetForLazyExpire = makeEnrollment('3', EnrollmentStep.NATIONAL_CODE);
+      const staleConflict = makeEnrollment('4', EnrollmentStep.FULL_NAME, -60_000);
+      const lazyExpireEm = createMockEntityManager({
+        findOneImpl: async (_entity, _where, callCount) =>
+          callCount === 1 ? targetForLazyExpire : staleConflict,
+      });
+      const lazyExpireSvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        lazyExpireEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      const targetForDbRace = makeEnrollment('5', EnrollmentStep.USERNAME);
+      const dbRaceEm = createMockEntityManager({
+        findOneImpl: async (_entity, _where, callCount) =>
+          callCount === 1 ? targetForDbRace : null,
+        flushImpl: async () => {
+          throw new UniqueConstraintViolationException(
+            Object.assign(new Error('duplicate key'), {
+              code: '23505',
+              constraint: 'enrollments_username_active_unique',
+            }),
+          );
+        },
+      });
+      const dbRaceSvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        dbRaceEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      let serviceConflictError: unknown;
+      let dbRaceError: unknown;
+
+      // Act
+      try {
+        await serviceConflictSvc.setNationalCode(targetForServiceCheck.publicId, '0013520849');
+        assert.fail('Expected 409 NATIONAL_CODE_TAKEN');
+      } catch (error) {
+        serviceConflictError = error;
+      }
+
+      const resolvedAfterLazyExpire = await lazyExpireSvc.setNationalCode(
+        targetForLazyExpire.publicId,
+        '0013520849',
+      );
+
+      try {
+        await dbRaceSvc.setUsername(targetForDbRace.publicId, 'ali_rezaei99');
+        assert.fail('Expected 409 USERNAME_TAKEN');
+      } catch (error) {
+        dbRaceError = error;
+      }
+
+      // Assert
+      assert.ok(serviceConflictError instanceof AppException);
+      assert.equal(serviceConflictError.getStatus(), HttpStatus.CONFLICT);
+      assert.equal(serviceConflictError.code, 'NATIONAL_CODE_TAKEN');
+      assert.equal(serviceConflictEm.flushMock.mock.callCount(), 0);
+
+      assert.equal(staleConflict.status, EnrollmentStatus.EXPIRED);
+      assert.equal(targetForLazyExpire.nationalCode, '0013520849');
+      assert.equal(resolvedAfterLazyExpire.currentStep, EnrollmentStep.FULL_NAME);
+      assert.equal(lazyExpireEm.flushMock.mock.callCount(), 2);
+
+      assert.ok(dbRaceError instanceof AppException);
+      assert.equal(dbRaceError.getStatus(), HttpStatus.CONFLICT);
+      assert.equal(dbRaceError.code, 'USERNAME_TAKEN');
+    });
+
+    it('setPassword verifies step guard before Argon2id hashing, stores verifiable hash with pepper, and flushes once', async () => {
+      // Arrange
+      const wrongStepEnrollment = new Enrollment();
+      wrongStepEnrollment.id = '20';
+      wrongStepEnrollment.publicId = '0195a3d4-7c1b-7000-8000-000000000020';
+      wrongStepEnrollment.phoneNumber = '09123456789';
+      wrongStepEnrollment.status = EnrollmentStatus.IN_PROGRESS;
+      wrongStepEnrollment.currentStep = EnrollmentStep.USERNAME;
+      wrongStepEnrollment.expiresAt = new Date(Date.now() + 60_000);
+      const wrongStepEm = createMockEntityManager({ existing: wrongStepEnrollment });
+      const wrongStepSvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        wrongStepEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      const readyEnrollment = new Enrollment();
+      readyEnrollment.id = '21';
+      readyEnrollment.publicId = '0195a3d4-7c1b-7000-8000-000000000021';
+      readyEnrollment.phoneNumber = '09123456789';
+      readyEnrollment.status = EnrollmentStatus.IN_PROGRESS;
+      readyEnrollment.currentStep = EnrollmentStep.PASSWORD;
+      readyEnrollment.expiresAt = new Date(Date.now() + 60_000);
+      const readyEm = createMockEntityManager({ existing: readyEnrollment });
+      const readySvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        readyEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      let stepError: unknown;
+
+      // Act
+      try {
+        await wrongStepSvc.setPassword(wrongStepEnrollment.publicId, 'BlueBank2026');
+        assert.fail('Expected 409 ENROLLMENT_STEP_NOT_ALLOWED');
+      } catch (error) {
+        stepError = error;
+      }
+
+      const result = await readySvc.setPassword(readyEnrollment.publicId, 'BlueBank2026');
+
+      // Assert
+      assert.ok(stepError instanceof AppException);
+      assert.equal(stepError.getStatus(), HttpStatus.CONFLICT);
+      assert.equal(stepError.code, 'ENROLLMENT_STEP_NOT_ALLOWED');
+      assert.equal(wrongStepEnrollment.passwordHash, null);
+      assert.equal(wrongStepEm.flushMock.mock.callCount(), 0);
+
+      assert.equal(readyEm.flushMock.mock.callCount(), 1);
+      assert.equal(result.currentStep, EnrollmentStep.OCCUPATION);
+      assert.ok(readyEnrollment.passwordHash);
+      assert.notEqual(readyEnrollment.passwordHash, 'BlueBank2026');
+      assert.match(readyEnrollment.passwordHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+      assert.equal(
+        await verifyPassword('BlueBank2026', readyEnrollment.passwordHash, TEST_SECRET),
+        true,
+      );
     });
   });
 

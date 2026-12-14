@@ -2,7 +2,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { RequestMethod, VersioningType } from '@nestjs/common';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { OpenAPIObject, ResponseObject, SchemaObject } from '@nestjs/swagger';
+import type { OpenAPIObject, ParameterObject, ResponseObject, SchemaObject } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../app.module';
@@ -110,6 +110,14 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     const verify400 = verifyPost?.responses['400'] as ResponseObject | undefined;
     const verify422 = verifyPost?.responses['422'] as ResponseObject | undefined;
     const verify500 = verifyPost?.responses['500'] as ResponseObject | undefined;
+    const stateGet = spec.paths['/api/v1/enrollments/{publicId}']?.get;
+    const nationalCodePut = spec.paths['/api/v1/enrollments/{publicId}/national-code']?.put;
+    const fullNamePut = spec.paths['/api/v1/enrollments/{publicId}/full-name']?.put;
+    const birthDatePut = spec.paths['/api/v1/enrollments/{publicId}/birth-date']?.put;
+    const referralCodePut = spec.paths['/api/v1/enrollments/{publicId}/referral-code']?.put;
+    const usernamePut = spec.paths['/api/v1/enrollments/{publicId}/username']?.put;
+    const passwordPut = spec.paths['/api/v1/enrollments/{publicId}/password']?.put;
+    const occupationPut = spec.paths['/api/v1/enrollments/{publicId}/occupation']?.put;
 
     assert.equal(spec.info.title, 'BlueBank Core Banking API');
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]);
@@ -153,6 +161,29 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
       $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
     });
     assert.ok(verify422?.headers?.['x-request-id']);
+    assert.equal(spec.paths['/api/v1/enrollments/me'], undefined);
+    assert.ok(stateGet?.responses['200']);
+    assert.ok(stateGet?.responses['400']);
+    assert.ok(stateGet?.responses['404']);
+    assert.equal((stateGet?.parameters?.[0] as ParameterObject | undefined)?.name, 'publicId');
+    for (const stepOp of [
+      nationalCodePut,
+      fullNamePut,
+      birthDatePut,
+      referralCodePut,
+      usernamePut,
+      passwordPut,
+      occupationPut,
+    ]) {
+      assert.ok(stepOp?.requestBody);
+      assert.ok(stepOp?.responses['200']);
+      assert.ok(stepOp?.responses['400']);
+      assert.ok(stepOp?.responses['404']);
+      assert.ok(stepOp?.responses['409']);
+      assert.ok(stepOp?.responses['410']);
+      assert.equal((stepOp?.parameters?.[0] as ParameterObject | undefined)?.name, 'publicId');
+    }
+    assert.ok(passwordPut?.responses['429']);
   });
 
   it('serves the interactive Scalar UI at GET /docs', async () => {

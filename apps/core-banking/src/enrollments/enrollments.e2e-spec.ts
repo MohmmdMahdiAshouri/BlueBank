@@ -14,6 +14,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../app.module';
+import { verifyPassword } from '../common/crypto/argon2id.crypto';
 import { Public } from '../auth/decorators/public.decorator';
 import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../common/result/api-result.types';
@@ -37,6 +38,7 @@ interface StoredRedisEntry {
 }
 
 const TEST_CHALLENGE_SECRET = 'bluebank-test-enrollment-challenge-secret-32chars';
+const TEST_PASSWORD_PEPPER = 'bluebank-test-enrollment-password-pepper-32chars';
 const E2E_TEST_PHONE_NUMBERS = [
   '09123456789',
   '09120001122',
@@ -44,6 +46,13 @@ const E2E_TEST_PHONE_NUMBERS = [
   '09127776655',
   '09126665544',
   '09125554433',
+  '09124443322',
+  '09123332211',
+  '09122221100',
+  '09121110099',
+  '09129998877',
+  '09128880011',
+  '09127770011',
 ];
 
 @Public()
@@ -94,6 +103,7 @@ function createMockConfigService(): {
     THROTTLE_LONG_LIMIT: 100,
     THROTTLE_LONG_BLOCK_SECONDS: 3600,
     ENROLLMENT_CHALLENGE_SECRET: TEST_CHALLENGE_SECRET,
+    AUTH_PASSWORD_PEPPER: TEST_PASSWORD_PEPPER,
   };
 
   return {
@@ -1496,6 +1506,426 @@ describe('Enrollments API (e2e)', () => {
     assert.equal(
       body.message,
       'وضعیت پرونده تغییر کرده است؛ لطفاً صفحه را بازآوری کرده و دوباره تلاش کنید',
+    );
+  });
+
+  it('completes full text step flow NATIONAL_CODE -> OCCUPATION, hashes password with Argon2id, and serves GET /enrollments/:publicId', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const phoneNumber = '09124443322';
+    const challengeKey = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    store.set(challengeKey, {
+      value: await hashEnrollmentOtp('112233', challengeKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber, otp: '112233' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+
+    // Act
+    const initialStateRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/enrollments/${publicId}`,
+    });
+    const natRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/national-code`,
+      payload: { nationalCode: '۰۰۱۳۵۲۰۸۴۹' },
+    });
+    const fullNameRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/full-name`,
+      payload: { firstName: '  علي  ', lastName: 'كريمي' },
+    });
+    const birthDateRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/birth-date`,
+      payload: { birthDate: '1998-05-14' },
+    });
+    const referralRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/referral-code`,
+      payload: { referralCode: null },
+    });
+    const usernameRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/username`,
+      payload: { username: '  Ali_Rezaei99  ' },
+    });
+    const passwordRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/password`,
+      payload: { password: 'BlueBank2026' },
+    });
+    const occupationRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/occupation`,
+      payload: { occupation: '  مهندس نرم‌افزار  ' },
+    });
+    const finalStateRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/enrollments/${publicId}`,
+    });
+
+    // Assert
+    assert.equal(initialStateRes.statusCode, 200);
+    assert.equal(
+      initialStateRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data.currentStep,
+      EnrollmentStep.NATIONAL_CODE,
+    );
+
+    const stepResponses = [
+      { res: natRes, status: EnrollmentStatus.IN_PROGRESS, nextStep: EnrollmentStep.FULL_NAME },
+      {
+        res: fullNameRes,
+        status: EnrollmentStatus.IN_PROGRESS,
+        nextStep: EnrollmentStep.BIRTH_DATE,
+      },
+      {
+        res: birthDateRes,
+        status: EnrollmentStatus.IN_PROGRESS,
+        nextStep: EnrollmentStep.REFERRAL_CODE,
+      },
+      { res: referralRes, status: EnrollmentStatus.IN_PROGRESS, nextStep: EnrollmentStep.USERNAME },
+      { res: usernameRes, status: EnrollmentStatus.IN_PROGRESS, nextStep: EnrollmentStep.PASSWORD },
+      {
+        res: passwordRes,
+        status: EnrollmentStatus.IN_PROGRESS,
+        nextStep: EnrollmentStep.OCCUPATION,
+      },
+      {
+        res: occupationRes,
+        status: EnrollmentStatus.IN_PROGRESS,
+        nextStep: EnrollmentStep.VIDEO_VERIFICATION,
+      },
+    ];
+
+    for (const item of stepResponses) {
+      assert.equal(item.res.statusCode, 200);
+      const body = item.res.json<ApiSuccessResponse<EnrollmentStateResponseDto>>();
+      assert.equal(body.success, true);
+      assert.equal(body.data.publicId, publicId);
+      assert.equal(body.data.status, item.status);
+      assert.equal(body.data.currentStep, item.nextStep);
+    }
+
+    assert.equal(finalStateRes.statusCode, 200);
+    assert.equal(
+      finalStateRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data.currentStep,
+      EnrollmentStep.VIDEO_VERIFICATION,
+    );
+
+    const saved = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
+    assert.equal(saved.nationalCode, '0013520849');
+    assert.equal(saved.firstName, 'علی');
+    assert.equal(saved.lastName, 'کریمی');
+    assert.equal(saved.birthDate, '1998-05-14');
+    assert.equal(saved.referralCode, null);
+    assert.equal(saved.username, 'ali_rezaei99');
+    assert.equal(saved.occupation, 'مهندس نرم‌افزار');
+    assert.ok(saved.passwordHash);
+    assert.notEqual(saved.passwordHash, 'BlueBank2026');
+    assert.match(saved.passwordHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+    assert.equal(
+      await verifyPassword('BlueBank2026', saved.passwordHash, TEST_PASSWORD_PEPPER),
+      true,
+    );
+  });
+
+  it('rejects skipping ahead with 409 ENROLLMENT_STEP_NOT_ALLOWED and preserves currentStep when editing earlier steps', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const phoneNumber = '09123332211';
+    const challengeKey = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    store.set(challengeKey, {
+      value: await hashEnrollmentOtp('223344', challengeKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber, otp: '223344' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+
+    // Act
+    const skipAheadRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/full-name`,
+      payload: { firstName: 'سارا', lastName: 'احمدی' },
+    });
+
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/national-code`,
+      payload: { nationalCode: '0084575948' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/full-name`,
+      payload: { firstName: 'مریم', lastName: 'حسینی' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/birth-date`,
+      payload: { birthDate: '1997-07-20' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/referral-code`,
+      payload: { referralCode: 'BLUE2026' },
+    });
+
+    const editEarlierNameRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/full-name`,
+      payload: { firstName: 'سارا', lastName: 'احمدی' },
+    });
+
+    // Assert
+    assert.equal(skipAheadRes.statusCode, 409);
+    const skipBody = skipAheadRes.json<ApiErrorResponse>();
+    assert.equal(skipBody.error.code, 'ENROLLMENT_STEP_NOT_ALLOWED');
+    assert.deepEqual(skipBody.error.details, { currentStep: EnrollmentStep.NATIONAL_CODE });
+
+    assert.equal(editEarlierNameRes.statusCode, 200);
+    const editBody = editEarlierNameRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>();
+    assert.equal(editBody.data.currentStep, EnrollmentStep.USERNAME);
+
+    const saved = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
+    assert.equal(saved.firstName, 'سارا');
+    assert.equal(saved.lastName, 'احمدی');
+    assert.equal(saved.referralCode, 'BLUE2026');
+    assert.equal(saved.currentStep, EnrollmentStep.USERNAME);
+  });
+
+  it('enforces active uniqueness on nationalCode and username (409) and allows reuse once conflicting enrollment is EXPIRED', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+
+    const createVerifiedEnrollment = async (phoneNumber: string, otp: string): Promise<string> => {
+      const key = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+      store.set(key, {
+        value: await hashEnrollmentOtp(otp, key, TEST_CHALLENGE_SECRET),
+        ttlSeconds: 120,
+      });
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/verify',
+        payload: { phoneNumber, otp },
+      });
+      return res.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data.publicId;
+    };
+
+    const idA = await createVerifiedEnrollment('09122221100', '111111');
+    const idB = await createVerifiedEnrollment('09121110099', '222222');
+    const idC = await createVerifiedEnrollment('09129998877', '333333');
+    const idD = await createVerifiedEnrollment('09128880011', '444444');
+
+    // Enrollment A claims nationalCode 0499370899 and username sara_test1
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idA}/national-code`,
+      payload: { nationalCode: '0499370899' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idA}/full-name`,
+      payload: { firstName: 'سارا', lastName: 'محمدی' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idA}/birth-date`,
+      payload: { birthDate: '1995-02-10' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idA}/referral-code`,
+      payload: { referralCode: null },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idA}/username`,
+      payload: { username: 'sara_test1' },
+    });
+
+    // Act
+    const dupNationalCodeRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idB}/national-code`,
+      payload: { nationalCode: '0499370899' },
+    });
+
+    // Advance B with a distinct nationalCode to USERNAME, then test duplicate username
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idB}/national-code`,
+      payload: { nationalCode: '0020000030' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idB}/full-name`,
+      payload: { firstName: 'نگار', lastName: 'کریمی' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idB}/birth-date`,
+      payload: { birthDate: '1996-04-12' },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idB}/referral-code`,
+      payload: { referralCode: null },
+    });
+    const dupUsernameRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idB}/username`,
+      payload: { username: 'SARA_TEST1' },
+    });
+
+    // Concurrent race between C and D for the same nationalCode (hits partial unique index on race)
+    const [raceC, raceD] = await Promise.all([
+      app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${idC}/national-code`,
+        payload: { nationalCode: '0030000051' },
+      }),
+      app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${idD}/national-code`,
+        payload: { nationalCode: '0030000051' },
+      }),
+    ]);
+
+    // Expire Enrollment A in PostgreSQL -> B should now be able to reuse A's nationalCode and username
+    const expireEm = orm.em.fork();
+    const rowA = await expireEm.findOneOrFail(Enrollment, { publicId: idA });
+    rowA.status = EnrollmentStatus.EXPIRED;
+    await expireEm.flush();
+
+    const reuseNationalCodeRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idB}/national-code`,
+      payload: { nationalCode: '0499370899' },
+    });
+    const reuseUsernameRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${idB}/username`,
+      payload: { username: 'sara_test1' },
+    });
+
+    // Assert
+    assert.equal(dupNationalCodeRes.statusCode, 409);
+    assert.equal(dupNationalCodeRes.json<ApiErrorResponse>().error.code, 'NATIONAL_CODE_TAKEN');
+
+    assert.equal(dupUsernameRes.statusCode, 409);
+    assert.equal(dupUsernameRes.json<ApiErrorResponse>().error.code, 'USERNAME_TAKEN');
+
+    const raceStatuses = [raceC.statusCode, raceD.statusCode].sort((left, right) => left - right);
+    assert.deepEqual(raceStatuses, [200, 409]);
+    const raceRejected = raceC.statusCode === 409 ? raceC : raceD;
+    assert.equal(raceRejected.json<ApiErrorResponse>().error.code, 'NATIONAL_CODE_TAKEN');
+
+    assert.equal(reuseNationalCodeRes.statusCode, 200);
+    assert.equal(reuseUsernameRes.statusCode, 200);
+    const savedB = await orm.em.fork().findOneOrFail(Enrollment, { publicId: idB });
+    assert.equal(savedB.nationalCode, '0499370899');
+    assert.equal(savedB.username, 'sara_test1');
+  });
+
+  it('returns 410 ENROLLMENT_EXPIRED past expiresAt, 404 ENROLLMENT_NOT_FOUND for unknown UUID, and 400 VALIDATION_FAILED for malformed :publicId or body', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const phoneNumber = '09127770011';
+    const challengeKey = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    store.set(challengeKey, {
+      value: await hashEnrollmentOtp('556677', challengeKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber, otp: '556677' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+
+    // Act
+    const badParamPutRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/enrollments/not-a-uuid/national-code',
+      payload: { nationalCode: '0013520849' },
+    });
+    const badParamGetRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/enrollments/not-a-uuid',
+    });
+    const unknownUuidPutRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/enrollments/0195a3d4-7c1b-7000-8000-999999999999/national-code',
+      payload: { nationalCode: '0013520849' },
+    });
+    const unknownUuidGetRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/enrollments/0195a3d4-7c1b-7000-8000-999999999999',
+    });
+    const invalidChecksumRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/national-code`,
+      payload: { nationalCode: '1111111111' },
+    });
+
+    // Force enrollment past expiresAt
+    const expireEm = orm.em.fork();
+    const enrollment = await expireEm.findOneOrFail(Enrollment, { publicId });
+    enrollment.expiresAt = new Date(Date.now() - 60_000);
+    await expireEm.flush();
+
+    const expiredPutRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/national-code`,
+      payload: { nationalCode: '0013520849' },
+    });
+    const expiredGetRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/enrollments/${publicId}`,
+    });
+
+    // Assert
+    assert.equal(badParamPutRes.statusCode, 400);
+    assert.equal(badParamPutRes.json<ApiErrorResponse>().error.code, 'VALIDATION_FAILED');
+    assert.equal(
+      (badParamPutRes.json<ApiErrorResponse>().error.details as Array<{ path: string }>)[0].path,
+      'publicId',
+    );
+    assert.equal(badParamGetRes.statusCode, 400);
+    assert.equal(badParamGetRes.json<ApiErrorResponse>().error.code, 'VALIDATION_FAILED');
+
+    assert.equal(unknownUuidPutRes.statusCode, 404);
+    assert.equal(unknownUuidPutRes.json<ApiErrorResponse>().error.code, 'ENROLLMENT_NOT_FOUND');
+    assert.equal(unknownUuidGetRes.statusCode, 404);
+    assert.equal(unknownUuidGetRes.json<ApiErrorResponse>().error.code, 'ENROLLMENT_NOT_FOUND');
+
+    assert.equal(invalidChecksumRes.statusCode, 400);
+    assert.equal(invalidChecksumRes.json<ApiErrorResponse>().error.code, 'VALIDATION_FAILED');
+
+    assert.equal(expiredPutRes.statusCode, 410);
+    assert.equal(expiredPutRes.json<ApiErrorResponse>().error.code, 'ENROLLMENT_EXPIRED');
+
+    assert.equal(expiredGetRes.statusCode, 200);
+    assert.equal(
+      expiredGetRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data.status,
+      EnrollmentStatus.EXPIRED,
     );
   });
 });

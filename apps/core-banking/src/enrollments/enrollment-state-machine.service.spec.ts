@@ -199,6 +199,30 @@ describe('EnrollmentStateMachineService & toEnrollmentState', () => {
         expectedCode: 'ENROLLMENT_LOCKED',
       },
       {
+        name: 'rejects APPROVED even past expiresAt with 409 ENROLLMENT_LOCKED',
+        enrollment: () =>
+          createEnrollment({
+            status: EnrollmentStatus.APPROVED,
+            currentStep: EnrollmentStep.COMPLETED,
+            expiresAt: BEFORE_NOW,
+          }),
+        step: EnrollmentStep.OCCUPATION,
+        expectedStatus: HttpStatus.CONFLICT,
+        expectedCode: 'ENROLLMENT_LOCKED',
+      },
+      {
+        name: 'rejects REJECTED even past expiresAt with 409 ENROLLMENT_LOCKED',
+        enrollment: () =>
+          createEnrollment({
+            status: EnrollmentStatus.REJECTED,
+            currentStep: EnrollmentStep.COMPLETED,
+            expiresAt: BEFORE_NOW,
+          }),
+        step: EnrollmentStep.OCCUPATION,
+        expectedStatus: HttpStatus.CONFLICT,
+        expectedCode: 'ENROLLMENT_LOCKED',
+      },
+      {
         name: 'rejects COMPLETED marker step with 409 ENROLLMENT_STEP_NOT_ALLOWED',
         enrollment: () =>
           createEnrollment({

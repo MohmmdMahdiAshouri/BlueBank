@@ -13,6 +13,16 @@ const REDACTED_PATHS = [
   'headers.dpop',
   'headers["x-step-up-token"]',
   'res.headers["set-cookie"]',
+  'password',
+  '*.password',
+  '*.*.password',
+  'req.body.password',
+  'body.password',
+  'newPassword',
+  '*.newPassword',
+  '*.*.newPassword',
+  'req.body.newPassword',
+  'body.newPassword',
 ];
 
 export function createPinoHttpOptions(
