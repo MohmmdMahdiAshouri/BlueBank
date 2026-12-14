@@ -1,13 +1,15 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { hashPassword } from '../common/crypto/argon2id.crypto';
 import { AppException } from '../common/exceptions/app.exception';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
 import { type EnrollmentStateResponseDto, toEnrollmentState } from './enrollment-state.schema';
 import { Enrollment } from './entities/enrollment.entity';
-import { EnrollmentStatus } from './entities/enrollment.enums';
+import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
 import {
   buildEnrollmentChallengeCooldownKey,
   buildEnrollmentChallengeHourlyKey,
@@ -226,5 +228,182 @@ export class EnrollmentsService {
     await this.em.flush();
 
     return toEnrollmentState(created);
+  }
+
+  async getEnrollmentState(publicId: string): Promise<EnrollmentStateResponseDto> {
+    const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
+    const now = new Date();
+
+    if (this.stateMachine.expireIfDue(enrollment, now)) {
+      await this.em.flush();
+    }
+
+    return toEnrollmentState(enrollment);
+  }
+
+  async setNationalCode(
+    publicId: string,
+    nationalCode: string,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.applyUniqueStep(
+      publicId,
+      EnrollmentStep.NATIONAL_CODE,
+      'nationalCode',
+      nationalCode,
+    );
+  }
+
+  async setFullName(
+    publicId: string,
+    firstName: string,
+    lastName: string,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.applyTextStep(publicId, EnrollmentStep.FULL_NAME, (enrollment) => {
+      enrollment.firstName = firstName;
+      enrollment.lastName = lastName;
+    });
+  }
+
+  async setBirthDate(publicId: string, birthDate: string): Promise<EnrollmentStateResponseDto> {
+    return this.applyTextStep(publicId, EnrollmentStep.BIRTH_DATE, (enrollment) => {
+      enrollment.birthDate = birthDate;
+    });
+  }
+
+  async setReferralCode(
+    publicId: string,
+    referralCode: string | null,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.applyTextStep(publicId, EnrollmentStep.REFERRAL_CODE, (enrollment) => {
+      enrollment.referralCode = referralCode;
+    });
+  }
+
+  async setUsername(publicId: string, username: string): Promise<EnrollmentStateResponseDto> {
+    return this.applyUniqueStep(publicId, EnrollmentStep.USERNAME, 'username', username);
+  }
+
+  async setPassword(publicId: string, password: string): Promise<EnrollmentStateResponseDto> {
+    const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
+    const now = new Date();
+    this.stateMachine.assertCanExecuteStep(enrollment, EnrollmentStep.PASSWORD, now);
+
+    const pepper = this.appConfigService.get('AUTH_PASSWORD_PEPPER');
+    const passwordHash = await hashPassword(password, pepper);
+
+    this.stateMachine.executeStep(enrollment, EnrollmentStep.PASSWORD, now, () => {
+      enrollment.passwordHash = passwordHash;
+    });
+    await this.em.flush();
+
+    return toEnrollmentState(enrollment);
+  }
+
+  async setOccupation(publicId: string, occupation: string): Promise<EnrollmentStateResponseDto> {
+    return this.applyTextStep(publicId, EnrollmentStep.OCCUPATION, (enrollment) => {
+      enrollment.occupation = occupation;
+    });
+  }
+
+  private async findEnrollmentByPublicIdOrFail(publicId: string): Promise<Enrollment> {
+    const enrollment = await this.em.findOne(Enrollment, { publicId });
+    if (!enrollment) {
+      throw new AppException(
+        'ENROLLMENT_NOT_FOUND',
+        HttpStatus.NOT_FOUND,
+        'پرونده ثبت‌نام یافت نشد',
+      );
+    }
+
+    return enrollment;
+  }
+
+  private async applyTextStep(
+    publicId: string,
+    step: EnrollmentStep,
+    apply: (enrollment: Enrollment) => void,
+  ): Promise<EnrollmentStateResponseDto> {
+    const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
+    const now = new Date();
+
+    this.stateMachine.executeStep(enrollment, step, now, () => {
+      apply(enrollment);
+    });
+    await this.em.flush();
+
+    return toEnrollmentState(enrollment);
+  }
+
+  private async applyUniqueStep(
+    publicId: string,
+    step: EnrollmentStep.NATIONAL_CODE | EnrollmentStep.USERNAME,
+    field: 'nationalCode' | 'username',
+    value: string,
+  ): Promise<EnrollmentStateResponseDto> {
+    const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
+    const now = new Date();
+    this.stateMachine.assertCanExecuteStep(enrollment, step, now);
+
+    const conflicting = await this.em.findOne(Enrollment, {
+      [field]: value,
+      status: { $ne: EnrollmentStatus.EXPIRED },
+      id: { $ne: enrollment.id },
+    });
+
+    if (conflicting) {
+      if (!this.stateMachine.expireIfDue(conflicting, now)) {
+        this.throwTakenException(field);
+      }
+      await this.em.flush();
+    }
+
+    this.stateMachine.executeStep(enrollment, step, now, () => {
+      enrollment[field] = value;
+    });
+
+    try {
+      await this.em.flush();
+    } catch (error) {
+      if (error instanceof UniqueConstraintViolationException) {
+        this.mapUniqueConstraintError(error);
+      }
+      throw error;
+    }
+
+    return toEnrollmentState(enrollment);
+  }
+
+  private throwTakenException(field: 'nationalCode' | 'username'): never {
+    if (field === 'nationalCode') {
+      throw new AppException(
+        'NATIONAL_CODE_TAKEN',
+        HttpStatus.CONFLICT,
+        'این کد ملی قبلاً در پرونده ثبت‌نام دیگری ثبت شده است',
+      );
+    }
+
+    throw new AppException(
+      'USERNAME_TAKEN',
+      HttpStatus.CONFLICT,
+      'این نام کاربری قبلاً انتخاب شده است',
+    );
+  }
+
+  private mapUniqueConstraintError(error: UniqueConstraintViolationException): never {
+    const pgError = error as UniqueConstraintViolationException & {
+      constraint?: string;
+      cause?: { constraint?: string };
+    };
+    const constraint = pgError.constraint ?? pgError.cause?.constraint;
+
+    if (constraint === 'enrollments_national_code_active_unique') {
+      this.throwTakenException('nationalCode');
+    }
+
+    if (constraint === 'enrollments_username_active_unique') {
+      this.throwTakenException('username');
+    }
+
+    throw error;
   }
 }

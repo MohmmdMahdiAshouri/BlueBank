@@ -42,7 +42,7 @@ export class EnrollmentStateMachineService {
     this.resolveNextState(enrollment, step);
   }
 
-  private assertCanExecuteStep(enrollment: Enrollment, step: EnrollmentStep, now: Date): void {
+  assertCanExecuteStep(enrollment: Enrollment, step: EnrollmentStep, now: Date): void {
     if (
       enrollment.status === EnrollmentStatus.EXPIRED ||
       (EXPIRABLE_STATUSES.includes(enrollment.status) &&
@@ -60,6 +60,17 @@ export class EnrollmentStateMachineService {
         'ENROLLMENT_LOCKED',
         HttpStatus.CONFLICT,
         'پرونده ثبت‌نام در حال بررسی است و امکان ویرایش آن وجود ندارد',
+      );
+    }
+
+    if (
+      enrollment.status === EnrollmentStatus.APPROVED ||
+      enrollment.status === EnrollmentStatus.REJECTED
+    ) {
+      throw new AppException(
+        'ENROLLMENT_LOCKED',
+        HttpStatus.CONFLICT,
+        'پرونده ثبت‌نام نهایی شده است و امکان ویرایش آن وجود ندارد',
       );
     }
 
