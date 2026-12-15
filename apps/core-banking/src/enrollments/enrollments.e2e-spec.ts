@@ -1565,7 +1565,7 @@ describe('Enrollments API (e2e)', () => {
     const occupationRes = await app.inject({
       method: 'PUT',
       url: `/api/v1/enrollments/${publicId}/occupation`,
-      payload: { occupation: '  مهندس نرم‌افزار  ' },
+      payload: { occupationCode: 'SOFTWARE_IT_SPECIALIST' },
     });
     const finalStateRes = await app.inject({
       method: 'GET',
@@ -1620,14 +1620,17 @@ describe('Enrollments API (e2e)', () => {
       EnrollmentStep.VIDEO_VERIFICATION,
     );
 
-    const saved = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
+    const saved = await orm.em
+      .fork()
+      .findOneOrFail(Enrollment, { publicId }, { populate: ['occupation'] });
     assert.equal(saved.nationalCode, '0013520849');
     assert.equal(saved.firstName, 'علی');
     assert.equal(saved.lastName, 'کریمی');
     assert.equal(saved.birthDate, '1998-05-14');
     assert.equal(saved.referralCode, null);
     assert.equal(saved.username, 'ali_rezaei99');
-    assert.equal(saved.occupation, 'مهندس نرم‌افزار');
+    assert.equal(saved.occupation?.code, 'SOFTWARE_IT_SPECIALIST');
+    assert.equal(saved.occupation?.title, 'برنامه‌نویس / متخصص فناوری اطلاعات (IT)');
     assert.ok(saved.passwordHash);
     assert.notEqual(saved.passwordHash, 'BlueBank2026');
     assert.match(saved.passwordHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
@@ -1927,5 +1930,85 @@ describe('Enrollments API (e2e)', () => {
       expiredGetRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data.status,
       EnrollmentStatus.EXPIRED,
     );
+  });
+
+  it('lists all 22 seeded occupations at GET /api/v1/enrollments/occupations and rejects custom or unknown occupations', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const phoneNumber = '09127770011';
+    const challengeKey = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+    store.set(challengeKey, {
+      value: await hashEnrollmentOtp('998877', challengeKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber, otp: '998877' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+
+    // Move enrollment to OCCUPATION step
+    const stepEm = orm.em.fork();
+    const enrollment = await stepEm.findOneOrFail(Enrollment, { publicId });
+    enrollment.status = EnrollmentStatus.IN_PROGRESS;
+    enrollment.currentStep = EnrollmentStep.OCCUPATION;
+    await stepEm.flush();
+
+    // Act
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/enrollments/occupations',
+    });
+    const customFreeTextRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/occupation`,
+      payload: { occupationCode: 'هکر کلاه سفید' },
+    });
+    const legacyFreeTextFieldRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/occupation`,
+      payload: { occupation: 'مهندس نرم‌افزار' },
+    });
+    const unknownCodeRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/occupation`,
+      payload: { occupationCode: 'UNKNOWN_OCCUPATION' },
+    });
+
+    // Assert
+    assert.equal(listRes.statusCode, 200);
+    const listBody =
+      listRes.json<ApiSuccessResponse<Array<{ code: string; title: string; category: string }>>>();
+    assert.equal(listBody.data.length, 22);
+    assert.deepEqual(listBody.data[0], {
+      code: 'PUBLIC_SECTOR_EMPLOYEE',
+      title: 'کارمند بخش دولتی',
+      category: 'مشاغل کارمندی و دولتی',
+    });
+    assert.deepEqual(listBody.data[7], {
+      code: 'SOFTWARE_IT_SPECIALIST',
+      title: 'برنامه‌نویس / متخصص فناوری اطلاعات (IT)',
+      category: 'مشاغل آزاد، تخصصی و فنی',
+    });
+    assert.deepEqual(listBody.data[21], {
+      code: 'OTHER',
+      title: 'سایر',
+      category: 'سایر وضعیت‌ها',
+    });
+
+    assert.equal(customFreeTextRes.statusCode, 400);
+    assert.equal(customFreeTextRes.json<ApiErrorResponse>().error.code, 'VALIDATION_FAILED');
+    assert.equal(legacyFreeTextFieldRes.statusCode, 400);
+    assert.equal(legacyFreeTextFieldRes.json<ApiErrorResponse>().error.code, 'VALIDATION_FAILED');
+
+    assert.equal(unknownCodeRes.statusCode, 422);
+    assert.equal(unknownCodeRes.json<ApiErrorResponse>().error.code, 'INVALID_OCCUPATION');
+
+    const unchanged = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
+    assert.equal(unchanged.currentStep, EnrollmentStep.OCCUPATION);
+    assert.equal(unchanged.occupation, null);
   });
 });

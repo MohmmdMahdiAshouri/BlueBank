@@ -111,6 +111,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     const verify422 = verifyPost?.responses['422'] as ResponseObject | undefined;
     const verify500 = verifyPost?.responses['500'] as ResponseObject | undefined;
     const stateGet = spec.paths['/api/v1/enrollments/{publicId}']?.get;
+    const occupationsGet = spec.paths['/api/v1/enrollments/occupations']?.get;
     const nationalCodePut = spec.paths['/api/v1/enrollments/{publicId}/national-code']?.put;
     const fullNamePut = spec.paths['/api/v1/enrollments/{publicId}/full-name']?.put;
     const birthDatePut = spec.paths['/api/v1/enrollments/{publicId}/birth-date']?.put;
@@ -162,6 +163,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     });
     assert.ok(verify422?.headers?.['x-request-id']);
     assert.equal(spec.paths['/api/v1/enrollments/me'], undefined);
+    assert.ok(occupationsGet?.responses['200']);
     assert.ok(stateGet?.responses['200']);
     assert.ok(stateGet?.responses['400']);
     assert.ok(stateGet?.responses['404']);
@@ -184,6 +186,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
       assert.equal((stepOp?.parameters?.[0] as ParameterObject | undefined)?.name, 'publicId');
     }
     assert.ok(passwordPut?.responses['429']);
+    assert.ok(occupationPut?.responses['422']);
   });
 
   it('serves the interactive Scalar UI at GET /docs', async () => {

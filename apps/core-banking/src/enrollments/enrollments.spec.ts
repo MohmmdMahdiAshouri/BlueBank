@@ -12,6 +12,7 @@ import type { Env } from '../config/env.config';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
 import { Enrollment } from './entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
+import { Occupation } from './entities/occupation.entity';
 import {
   buildEnrollmentChallengeCooldownKey,
   buildEnrollmentChallengeHourlyKey,
@@ -54,11 +55,12 @@ function createMockAppConfigService(
 
 interface MockEntityManagerOptions {
   existing?: Enrollment | null;
+  findImpl?: (entity: unknown, where: Record<string, unknown>) => Promise<unknown[]>;
   findOneImpl?: (
     entity: unknown,
     where: Record<string, unknown>,
     callCount: number,
-  ) => Promise<Enrollment | null>;
+  ) => Promise<unknown>;
   flushImpl?: (callCount: number) => Promise<void>;
 }
 
@@ -68,6 +70,12 @@ function createMockEntityManager(options: MockEntityManagerOptions | (() => Prom
   let flushCount = 0;
   let findOneCount = 0;
 
+  const findMock = mock.fn(async (entity: unknown, where: Record<string, unknown>) => {
+    if (resolved.findImpl) {
+      return resolved.findImpl(entity, where);
+    }
+    return [];
+  });
   const findOneMock = mock.fn(async (entity: unknown, where: Record<string, unknown>) => {
     findOneCount += 1;
     if (resolved.findOneImpl) {
@@ -95,10 +103,12 @@ function createMockEntityManager(options: MockEntityManagerOptions | (() => Prom
 
   return {
     em: {
+      find: findMock,
       findOne: findOneMock,
       create: createMock,
       flush: flushMock,
     } as unknown as EntityManager,
+    findMock,
     findOneMock,
     createMock,
     flushMock,
@@ -1112,6 +1122,85 @@ describe('EnrollmentsModule unit tests', () => {
         await verifyPassword('BlueBank2026', readyEnrollment.passwordHash, TEST_SECRET),
         true,
       );
+    });
+
+    it('listOccupations returns active occupations and setOccupation rejects unknown codes with 422 INVALID_OCCUPATION', async () => {
+      // Arrange
+      const occupationRow = Object.assign(new Occupation(), {
+        id: '9',
+        code: 'ENGINEER',
+        title: 'مهندس',
+        category: 'مشاغل آزاد، تخصصی و فنی',
+        sortOrder: 9,
+        isActive: true,
+      });
+
+      const enrollment = new Enrollment();
+      enrollment.id = '30';
+      enrollment.publicId = '0195a3d4-7c1b-7000-8000-000000000030';
+      enrollment.phoneNumber = '09123456789';
+      enrollment.status = EnrollmentStatus.IN_PROGRESS;
+      enrollment.currentStep = EnrollmentStep.OCCUPATION;
+      enrollment.expiresAt = new Date(Date.now() + 60_000);
+
+      const listEm = createMockEntityManager({
+        findImpl: async () => [occupationRow],
+      });
+      const listService = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        listEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      const invalidOccupationEm = createMockEntityManager({
+        findOneImpl: async (entity) => (entity === Enrollment ? enrollment : null),
+      });
+      const invalidOccupationService = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        invalidOccupationEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      const validOccupationEm = createMockEntityManager({
+        findOneImpl: async (entity) => (entity === Enrollment ? enrollment : occupationRow),
+      });
+      const validOccupationService = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        validOccupationEm.em,
+        new EnrollmentStateMachineService(),
+      );
+
+      let invalidError: unknown;
+
+      // Act
+      const listResult = await listService.listOccupations();
+      try {
+        await invalidOccupationService.setOccupation(enrollment.publicId, 'CUSTOM_JOB');
+        assert.fail('Expected 422 INVALID_OCCUPATION');
+      } catch (error) {
+        invalidError = error;
+      }
+      const validResult = await validOccupationService.setOccupation(
+        enrollment.publicId,
+        'ENGINEER',
+      );
+
+      // Assert
+      assert.deepEqual(listResult, [
+        { code: 'ENGINEER', title: 'مهندس', category: 'مشاغل آزاد، تخصصی و فنی' },
+      ]);
+
+      assert.ok(invalidError instanceof AppException);
+      assert.equal(invalidError.getStatus(), HttpStatus.UNPROCESSABLE_ENTITY);
+      assert.equal(invalidError.code, 'INVALID_OCCUPATION');
+      assert.equal(invalidOccupationEm.flushMock.mock.callCount(), 0);
+
+      assert.equal(validResult.currentStep, EnrollmentStep.VIDEO_VERIFICATION);
+      assert.equal(enrollment.occupation, occupationRow);
+      assert.equal(validOccupationEm.flushMock.mock.callCount(), 1);
     });
   });
 

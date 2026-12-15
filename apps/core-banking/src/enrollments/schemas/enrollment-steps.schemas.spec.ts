@@ -382,12 +382,12 @@ describe('Enrollment step & param Zod schemas', () => {
   });
 
   describe('enrollmentOccupationSchema', () => {
-    it('accepts and trims occupations between 2 and 100 characters', () => {
+    it('accepts and trims valid uppercase occupation codes', () => {
       // Arrange
       const inputs = [
-        { occupation: '  مهندس نرم‌افزار  ' },
-        { occupation: 'اب' },
-        { occupation: 'x'.repeat(100) },
+        { occupationCode: '  SOFTWARE_IT_SPECIALIST  ' },
+        { occupationCode: 'ENGINEER' },
+        { occupationCode: 'OTHER' },
       ];
 
       // Act
@@ -395,20 +395,26 @@ describe('Enrollment step & param Zod schemas', () => {
 
       // Assert
       assert.equal(results[0].success, true);
-      if (results[0].success) assert.equal(results[0].data.occupation, 'مهندس نرم‌افزار');
+      if (results[0].success) {
+        assert.equal(results[0].data.occupationCode, 'SOFTWARE_IT_SPECIALIST');
+      }
       assert.equal(results[1].success, true);
+      if (results[1].success) assert.equal(results[1].data.occupationCode, 'ENGINEER');
       assert.equal(results[2].success, true);
     });
 
-    it('rejects occupations shorter than 2 or longer than 100 characters after trimming', () => {
+    it('rejects free-text Persian titles, lowercase codes, wrong lengths, or missing values', () => {
       // Arrange
       const invalidInputs: unknown[] = [
         {},
-        { occupation: '' },
-        { occupation: '   ' },
-        { occupation: '  ا  ' },
-        { occupation: 'x'.repeat(101) },
-        { occupation: 42 },
+        { occupation: 'مهندس' },
+        { occupationCode: '' },
+        { occupationCode: '   ' },
+        { occupationCode: 'A' },
+        { occupationCode: 'engineer' },
+        { occupationCode: 'مهندس نرم‌افزار' },
+        { occupationCode: 'A'.repeat(65) },
+        { occupationCode: 42 },
       ];
 
       // Act

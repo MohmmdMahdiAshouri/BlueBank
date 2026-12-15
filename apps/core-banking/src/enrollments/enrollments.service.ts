@@ -10,6 +10,8 @@ import { EnrollmentStateMachineService } from './enrollment-state-machine.servic
 import { type EnrollmentStateResponseDto, toEnrollmentState } from './enrollment-state.schema';
 import { Enrollment } from './entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
+import { Occupation } from './entities/occupation.entity';
+import type { EnrollmentOccupationItemDto } from './schemas/enrollment-occupation.schema';
 import {
   buildEnrollmentChallengeCooldownKey,
   buildEnrollmentChallengeHourlyKey,
@@ -220,7 +222,6 @@ export class EnrollmentsService {
     }
 
     if (existing) {
-      // Flush EXPIRED first so the partial unique index frees phone_number before INSERT.
       await this.em.flush();
     }
 
@@ -299,10 +300,46 @@ export class EnrollmentsService {
     return toEnrollmentState(enrollment);
   }
 
-  async setOccupation(publicId: string, occupation: string): Promise<EnrollmentStateResponseDto> {
-    return this.applyTextStep(publicId, EnrollmentStep.OCCUPATION, (enrollment) => {
+  async listOccupations(): Promise<EnrollmentOccupationItemDto[]> {
+    const occupations = await this.em.find(
+      Occupation,
+      { isActive: true },
+      { orderBy: { sortOrder: 'ASC', id: 'ASC' } },
+    );
+
+    return occupations.map((item) => ({
+      code: item.code,
+      title: item.title,
+      category: item.category,
+    }));
+  }
+
+  async setOccupation(
+    publicId: string,
+    occupationCode: string,
+  ): Promise<EnrollmentStateResponseDto> {
+    const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
+    const now = new Date();
+    this.stateMachine.assertCanExecuteStep(enrollment, EnrollmentStep.OCCUPATION, now);
+
+    const occupation = await this.em.findOne(Occupation, {
+      code: occupationCode,
+      isActive: true,
+    });
+    if (!occupation) {
+      throw new AppException(
+        'INVALID_OCCUPATION',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'شغل انتخاب‌شده در فهرست مشاغل مجاز وجود ندارد',
+      );
+    }
+
+    this.stateMachine.executeStep(enrollment, EnrollmentStep.OCCUPATION, now, () => {
       enrollment.occupation = occupation;
     });
+    await this.em.flush();
+
+    return toEnrollmentState(enrollment);
   }
 
   private async findEnrollmentByPublicIdOrFail(publicId: string): Promise<Enrollment> {

@@ -6,9 +6,10 @@ import { EnrollmentStateMachineService } from './enrollment-state-machine.servic
 import { EnrollmentsController } from './enrollments.controller';
 import { EnrollmentsService } from './enrollments.service';
 import { Enrollment } from './entities/enrollment.entity';
+import { Occupation } from './entities/occupation.entity';
 
 @Module({
-  imports: [MikroOrmModule.forFeature([Enrollment]), AuthModule],
+  imports: [MikroOrmModule.forFeature([Enrollment, Occupation]), AuthModule],
   controllers: [EnrollmentsController],
   providers: [EnrollmentsService, EnrollmentStateMachineService, EnrollmentApprovalService],
   exports: [EnrollmentsService, EnrollmentStateMachineService, EnrollmentApprovalService],

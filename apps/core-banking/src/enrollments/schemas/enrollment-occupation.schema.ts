@@ -1,17 +1,32 @@
 import { z } from 'zod';
 
+const OCCUPATION_CODE_REGEX = /^[A-Z0-9_]{2,64}$/;
+
 export const enrollmentOccupationSchema = z.object({
-  occupation: z
+  occupationCode: z
     .string({
-      error: 'شغل الزامی است و باید به صورت رشته ارسال شود',
+      error: 'کد شغل الزامی است و باید به صورت رشته ارسال شود',
     })
     .trim()
-    .min(2, { message: 'عنوان شغل باید حداقل ۲ کاراکتر باشد' })
-    .max(100, { message: 'عنوان شغل نمی‌تواند بیشتر از ۱۰۰ کاراکتر باشد' })
+    .regex(OCCUPATION_CODE_REGEX, {
+      message: 'کد شغل باید از میان گزینه‌های معتبر فهرست مشاغل انتخاب شود',
+    })
     .meta({
-      description: 'Applicant occupation (2-100 characters, trimmed)',
-      example: 'مهندس نرم‌افزار',
+      description: 'Selected occupation code from GET /api/v1/enrollments/occupations',
+      example: 'SOFTWARE_IT_SPECIALIST',
     }),
 });
 
 export type EnrollmentOccupationDto = z.infer<typeof enrollmentOccupationSchema>;
+
+export const enrollmentOccupationItemSchema = z.object({
+  code: z.string().meta({ example: 'SOFTWARE_IT_SPECIALIST' }),
+  title: z.string().meta({ example: 'برنامه‌نویس / متخصص فناوری اطلاعات (IT)' }),
+  category: z.string().meta({ example: 'مشاغل آزاد، تخصصی و فنی' }),
+});
+
+export const enrollmentOccupationsListResponseSchema = z
+  .array(enrollmentOccupationItemSchema)
+  .meta({ id: 'EnrollmentOccupationList' });
+
+export type EnrollmentOccupationItemDto = z.infer<typeof enrollmentOccupationItemSchema>;

@@ -6,6 +6,7 @@ import { EnrollmentStateMachineService } from './enrollment-state-machine.servic
 import { toEnrollmentState } from './enrollment-state.schema';
 import { Enrollment } from './entities/enrollment.entity';
 import { ENROLLMENT_STEPS, EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
+import { Occupation } from './entities/occupation.entity';
 
 const NOW = new Date('2026-12-10T12:00:00.000Z');
 const BEFORE_NOW = new Date('2026-12-10T11:59:59.999Z');
@@ -378,7 +379,12 @@ describe('EnrollmentStateMachineService & toEnrollmentState', () => {
         referralCode: 'REF123',
         username: 'ali_rezaei',
         passwordHash: '$argon2id$secret',
-        occupation: 'Engineer',
+        occupation: Object.assign(new Occupation(), {
+          id: '9',
+          code: 'ENGINEER',
+          title: 'مهندس',
+          category: 'مشاغل آزاد، تخصصی و فنی',
+        }),
         videoKey: 'videos/secret.mp4',
       });
 

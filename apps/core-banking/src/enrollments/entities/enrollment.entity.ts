@@ -1,7 +1,8 @@
 import { type Opt, OptionalProps } from '@mikro-orm/core';
-import { Entity, Enum, Index, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, Enum, Index, ManyToOne, Property } from '@mikro-orm/decorators/legacy';
 import { BaseEntity } from '../../common/database/base.entity';
 import { EnrollmentStatus, EnrollmentStep } from './enrollment.enums';
+import { Occupation } from './occupation.entity';
 
 @Entity({ tableName: 'enrollments' })
 @Index({
@@ -58,8 +59,8 @@ export class Enrollment extends BaseEntity {
   @Property({ type: 'text', nullable: true })
   passwordHash: string | null = null;
 
-  @Property({ type: 'string', length: 100, nullable: true })
-  occupation: string | null = null;
+  @ManyToOne(() => Occupation, { nullable: true, deleteRule: 'restrict' })
+  occupation: Occupation | null = null;
 
   @Property({ type: 'string', length: 500, nullable: true })
   videoKey: string | null = null;

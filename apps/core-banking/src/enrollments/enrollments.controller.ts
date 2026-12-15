@@ -25,7 +25,9 @@ import {
 } from './schemas/enrollment-national-code.schema';
 import {
   type EnrollmentOccupationDto,
+  type EnrollmentOccupationItemDto,
   enrollmentOccupationSchema,
+  enrollmentOccupationsListResponseSchema,
 } from './schemas/enrollment-occupation.schema';
 import {
   type EnrollmentPasswordDto,
@@ -107,6 +109,22 @@ export class EnrollmentsController {
     @Body(new ZodValidationPipe(enrollmentVerifySchema)) body: EnrollmentVerifyDto,
   ): Promise<EnrollmentStateResponseDto> {
     return this.enrollmentsService.verifyChallenge(body.phoneNumber, body.otp);
+  }
+
+  @Get('occupations')
+  @ApiEndpoint({
+    summary: 'List allowed enrollment occupations',
+    description:
+      'Returns the active list of allowed occupations ordered by category and display order.',
+    response: {
+      status: HttpStatus.OK,
+      description: 'Allowed occupations retrieved successfully',
+      message: 'Allowed occupations retrieved successfully',
+      schema: enrollmentOccupationsListResponseSchema,
+    },
+  })
+  async listOccupations(): Promise<EnrollmentOccupationItemDto[]> {
+    return this.enrollmentsService.listOccupations();
   }
 
   @Get(':publicId')
@@ -321,7 +339,7 @@ export class EnrollmentsController {
   @ApiEndpoint({
     summary: 'Set enrollment occupation',
     description:
-      'Validates trimmed applicant occupation (2-100 characters) and advances enrollment step to VIDEO_VERIFICATION.',
+      'Validates selected occupationCode against the active occupations table and advances enrollment step to VIDEO_VERIFICATION.',
     params: { publicId: enrollmentPublicIdSchema },
     body: enrollmentOccupationSchema,
     response: {
@@ -337,6 +355,10 @@ export class EnrollmentsController {
         description: 'Step not allowed, enrollment locked, or stale version',
       },
       { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        description: 'Selected occupation code is invalid or inactive',
+      },
     ],
   })
   async setOccupation(
@@ -344,6 +366,6 @@ export class EnrollmentsController {
     params: EnrollmentPublicIdParamDto,
     @Body(new ZodValidationPipe(enrollmentOccupationSchema)) body: EnrollmentOccupationDto,
   ): Promise<EnrollmentStateResponseDto> {
-    return this.enrollmentsService.setOccupation(params.publicId, body.occupation);
+    return this.enrollmentsService.setOccupation(params.publicId, body.occupationCode);
   }
 }
