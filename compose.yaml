@@ -84,6 +84,46 @@ services:
       retries: 5
       start_period: 15s
 
+  silo:
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    container_name: bluebank-silo
+    command:
+      - server
+      - /data
+      - --console-address
+      - ':9001'
+    ports:
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-bluebank}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-bluebank-silo-dev}
+    volumes:
+      - silo_data:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:9000/minio/health/live']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  silo-init:
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    container_name: bluebank-silo-init
+    depends_on:
+      silo:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-bluebank}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-bluebank-silo-dev}
+      S3_BUCKET: ${S3_BUCKET:-bluebank-enrollments}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        mcli alias set silo http://silo:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mcli mb --ignore-existing "silo/$$S3_BUCKET"
+    restart: 'no'
+
 configs:
   pgadmin_servers:
     content: |
@@ -104,3 +144,4 @@ configs:
 volumes:
   postgres_data:
   pgadmin_data:
+  silo_data:
