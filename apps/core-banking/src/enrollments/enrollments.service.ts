@@ -1,11 +1,14 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import type { Multipart } from '@fastify/multipart';
 import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { v7 as uuidv7 } from 'uuid';
 import { hashPassword } from '../common/crypto/argon2id.crypto';
 import { AppException } from '../common/exceptions/app.exception';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
+import { StorageService } from '../storage/services/storage.service';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
 import { type EnrollmentStateResponseDto, toEnrollmentState } from './enrollment-state.schema';
 import { Enrollment } from './entities/enrollment.entity';
@@ -42,6 +45,16 @@ import {
   finalizeVerifyFailure,
   prepareVerifyAttempt,
 } from './enrollments.redis-scripts';
+import {
+  createVideoTooLargeException,
+  type PreparedVideoStream,
+  prepareVideoStream,
+} from './video-stream.util';
+
+export interface MultipartVideoUploadRequest {
+  isMultipart: () => boolean;
+  parts: () => AsyncIterableIterator<Multipart>;
+}
 
 const OTP_MIN = 100_000;
 const OTP_MAX = 1_000_000;
@@ -71,6 +84,7 @@ export class EnrollmentsService {
     private readonly appConfigService: AppConfigService,
     private readonly em: EntityManager,
     private readonly stateMachine: EnrollmentStateMachineService,
+    private readonly storageService: StorageService,
   ) {}
 
   async createChallenge(phoneNumber: string): Promise<void> {
@@ -340,6 +354,175 @@ export class EnrollmentsService {
     await this.em.flush();
 
     return toEnrollmentState(enrollment);
+  }
+
+  async uploadVideo(
+    publicId: string,
+    request: MultipartVideoUploadRequest,
+    abortSignal?: AbortSignal,
+  ): Promise<EnrollmentStateResponseDto> {
+    const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
+    const nowBeforeUpload = new Date();
+    this.stateMachine.assertCanExecuteStep(
+      enrollment,
+      EnrollmentStep.VIDEO_VERIFICATION,
+      nowBeforeUpload,
+    );
+
+    if (!request.isMultipart()) {
+      throw new AppException(
+        'VIDEO_REQUIRED',
+        HttpStatus.BAD_REQUEST,
+        'ارسال فایل ویدیو در قالب multipart/form-data الزامی است',
+      );
+    }
+
+    let uploadedKey: string | null = null;
+    let activeUpload: PreparedVideoStream | null = null;
+    const onAbort = () => {
+      activeUpload?.abort(new Error('Client aborted video upload'));
+    };
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      for await (const part of request.parts()) {
+        if (part.type !== 'file' || part.fieldname !== 'video') {
+          if (part.type === 'file') {
+            part.file.destroy();
+          }
+          throw new AppException(
+            'VIDEO_REQUIRED',
+            HttpStatus.BAD_REQUEST,
+            'فایل ویدیو باید در فیلد video ارسال شود',
+          );
+        }
+
+        if (abortSignal?.aborted) {
+          part.file.destroy();
+          throw new Error('Client aborted video upload');
+        }
+
+        activeUpload = await prepareVideoStream(part.file);
+        const key = `enrollments/${enrollment.publicId}/${uuidv7()}.${activeUpload.format.ext}`;
+        uploadedKey = key;
+
+        await this.storageService.upload(key, activeUpload.stream, activeUpload.format.contentType);
+        activeUpload.cleanup();
+        activeUpload = null;
+      }
+    } catch (error) {
+      if (uploadedKey !== null) {
+        await this.safeDeleteUploadedObject(uploadedKey);
+      }
+      throw this.mapMultipartUploadError(error, uploadedKey !== null);
+    } finally {
+      abortSignal?.removeEventListener('abort', onAbort);
+      activeUpload?.cleanup();
+    }
+
+    if (uploadedKey === null) {
+      throw new AppException(
+        'VIDEO_REQUIRED',
+        HttpStatus.BAD_REQUEST,
+        'ارسال فایل ویدیو الزامی است',
+      );
+    }
+
+    const finalVideoKey = uploadedKey;
+    const nowAfterUpload = new Date();
+
+    try {
+      if (abortSignal?.aborted) {
+        throw new Error('Client aborted video upload');
+      }
+
+      this.stateMachine.executeStep(
+        enrollment,
+        EnrollmentStep.VIDEO_VERIFICATION,
+        nowAfterUpload,
+        () => {
+          enrollment.videoKey = finalVideoKey;
+        },
+      );
+      await this.em.flush();
+    } catch (error) {
+      await this.safeDeleteUploadedObject(finalVideoKey);
+
+      if (
+        error instanceof AppException &&
+        error.code === 'ENROLLMENT_EXPIRED' &&
+        this.stateMachine.expireIfDue(enrollment, nowAfterUpload)
+      ) {
+        await this.em.flush();
+      }
+
+      throw error;
+    }
+
+    return toEnrollmentState(enrollment);
+  }
+
+  private async safeDeleteUploadedObject(key: string): Promise<void> {
+    try {
+      await this.storageService.delete(key);
+    } catch (cleanupError) {
+      this.logger.warn(
+        `Failed to delete uploaded enrollment video "${key}": ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+      );
+    }
+  }
+
+  private mapMultipartUploadError(error: unknown, hasUploadedObject: boolean): unknown {
+    if (error instanceof AppException) {
+      return error;
+    }
+
+    const code =
+      error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+
+    if (code === 'FST_REQ_FILE_TOO_LARGE') {
+      return createVideoTooLargeException();
+    }
+
+    if (code === 'FST_FIELDS_LIMIT' && !hasUploadedObject) {
+      return new AppException(
+        'VIDEO_REQUIRED',
+        HttpStatus.BAD_REQUEST,
+        'ارسال فایل ویدیو الزامی است',
+      );
+    }
+
+    if (code === 'FST_FIELDS_LIMIT' || code === 'FST_FILES_LIMIT' || code === 'FST_PARTS_LIMIT') {
+      return new AppException(
+        'VIDEO_REQUIRED',
+        HttpStatus.BAD_REQUEST,
+        'درخواست باید تنها شامل یک فایل ویدیویی در فیلد video باشد',
+      );
+    }
+
+    if (code === 'FST_INVALID_MULTIPART_CONTENT_TYPE') {
+      return new AppException(
+        'VIDEO_REQUIRED',
+        HttpStatus.BAD_REQUEST,
+        'ارسال فایل ویدیو در قالب multipart/form-data الزامی است',
+      );
+    }
+
+    if (
+      code === 'FST_MP_PREMATURE_CLOSE' ||
+      (error instanceof Error &&
+        (error.message.includes('Unexpected end of multipart data') ||
+          error.message.includes('Part terminated early') ||
+          error.message.includes('Boundary not found')))
+    ) {
+      return new AppException(
+        'VIDEO_REQUIRED',
+        HttpStatus.BAD_REQUEST,
+        'ارسال فایل ویدیو ناتمام ماند یا ساختار درخواست نامعتبر است',
+      );
+    }
+
+    return error;
   }
 
   private async findEnrollmentByPublicIdOrFail(publicId: string): Promise<Enrollment> {

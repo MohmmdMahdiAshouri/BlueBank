@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import type { IncomingMessage } from 'node:http';
 import fastifyCookie from '@fastify/cookie';
+import fastifyMultipart from '@fastify/multipart';
 import { Logger, RequestMethod, VersioningType } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -45,6 +46,14 @@ async function bootstrap() {
   });
 
   await app.register(fastifyCookie);
+  await app.register(fastifyMultipart, {
+    throwFileSizeLimit: true,
+    limits: {
+      files: 1,
+      fields: 0,
+      fileSize: 20 * 1024 * 1024,
+    },
+  });
   app.enableShutdownHooks();
   app.useLogger(app.get(PinoNestLogger));
 

@@ -119,6 +119,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     const usernamePut = spec.paths['/api/v1/enrollments/{publicId}/username']?.put;
     const passwordPut = spec.paths['/api/v1/enrollments/{publicId}/password']?.put;
     const occupationPut = spec.paths['/api/v1/enrollments/{publicId}/occupation']?.put;
+    const videoPut = spec.paths['/api/v1/enrollments/{publicId}/video']?.put;
 
     assert.equal(spec.info.title, 'BlueBank Core Banking API');
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]);
@@ -187,6 +188,28 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     }
     assert.ok(passwordPut?.responses['429']);
     assert.ok(occupationPut?.responses['422']);
+
+    assert.ok(videoPut?.requestBody);
+    const videoRequestBody = videoPut?.requestBody as {
+      content?: Record<string, { schema?: SchemaObject }>;
+    };
+    assert.ok(videoRequestBody.content?.['multipart/form-data']);
+    assert.equal(
+      (
+        videoRequestBody.content?.['multipart/form-data']?.schema?.properties?.video as
+          SchemaObject | undefined
+      )?.format,
+      'binary',
+    );
+    assert.ok(videoPut?.responses['200']);
+    assert.ok(videoPut?.responses['400']);
+    assert.ok(videoPut?.responses['404']);
+    assert.ok(videoPut?.responses['409']);
+    assert.ok(videoPut?.responses['410']);
+    assert.ok(videoPut?.responses['413']);
+    assert.ok(videoPut?.responses['415']);
+    assert.ok(videoPut?.responses['429']);
+    assert.equal((videoPut?.parameters?.[0] as ParameterObject | undefined)?.name, 'publicId');
   });
 
   it('serves the interactive Scalar UI at GET /docs', async () => {

@@ -1,6 +1,7 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { UniqueConstraintViolationException } from '@mikro-orm/core';
+import { Readable } from 'node:stream';
+import { OptimisticLockError, UniqueConstraintViolationException } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { HttpStatus, Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -9,6 +10,7 @@ import { AppException } from '../common/exceptions/app.exception';
 import { RedisService } from '../common/redis/redis.service';
 import { AppConfigService } from '../config/app-config.service';
 import type { Env } from '../config/env.config';
+import { StorageService } from '../storage/services/storage.service';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
 import { Enrollment } from './entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
@@ -257,12 +259,14 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService('development') as AppConfigService,
         createMockEntityManager().em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
       const prodService = new EnrollmentsService(
         mockRedisService,
         createMockAppConfigService('production') as AppConfigService,
         createMockEntityManager().em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
       const phoneNumber = '09123456789';
 
@@ -337,6 +341,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService('development') as AppConfigService,
         createMockEntityManager().em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
       let caughtError: unknown;
 
@@ -382,6 +387,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService('development') as AppConfigService,
         createMockEntityManager().em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
       let caughtError: unknown;
 
@@ -423,6 +429,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService('development') as AppConfigService,
         createMockEntityManager().em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
       let caughtError: unknown;
 
@@ -480,6 +487,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService('development') as AppConfigService,
         createMockEntityManager().em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       const rollbackFailDelMock = mock.fn(async () => {
@@ -498,6 +506,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService('development') as AppConfigService,
         createMockEntityManager().em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       let firstCaught: unknown;
@@ -564,6 +573,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       // Act
@@ -665,6 +675,7 @@ describe('EnrollmentsModule unit tests', () => {
           createMockAppConfigService() as AppConfigService,
           em,
           new EnrollmentStateMachineService(),
+          {} as StorageService,
         );
 
         try {
@@ -731,6 +742,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
       let caughtError: unknown;
 
@@ -766,6 +778,7 @@ describe('EnrollmentsModule unit tests', () => {
           createMockAppConfigService() as AppConfigService,
           em,
           new EnrollmentStateMachineService(),
+          {} as StorageService,
         );
 
         try {
@@ -828,6 +841,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
       let caughtError: unknown;
 
@@ -875,6 +889,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         activeEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       const dueExisting = new Enrollment();
@@ -896,6 +911,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         expiredEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       // Act
@@ -924,6 +940,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         missingEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       const expiredDue = new Enrollment();
@@ -939,6 +956,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         expiredEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
       let missingError: unknown;
 
@@ -988,6 +1006,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         serviceConflictEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       const targetForLazyExpire = makeEnrollment('3', EnrollmentStep.NATIONAL_CODE);
@@ -1001,6 +1020,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         lazyExpireEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       const targetForDbRace = makeEnrollment('5', EnrollmentStep.USERNAME);
@@ -1021,6 +1041,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         dbRaceEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       let serviceConflictError: unknown;
@@ -1077,6 +1098,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         wrongStepEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       const readyEnrollment = new Enrollment();
@@ -1092,6 +1114,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         readyEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       let stepError: unknown;
@@ -1151,6 +1174,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         listEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       const invalidOccupationEm = createMockEntityManager({
@@ -1161,6 +1185,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         invalidOccupationEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       const validOccupationEm = createMockEntityManager({
@@ -1171,6 +1196,7 @@ describe('EnrollmentsModule unit tests', () => {
         createMockAppConfigService() as AppConfigService,
         validOccupationEm.em,
         new EnrollmentStateMachineService(),
+        {} as StorageService,
       );
 
       let invalidError: unknown;
@@ -1202,6 +1228,218 @@ describe('EnrollmentsModule unit tests', () => {
       assert.equal(enrollment.occupation, occupationRow);
       assert.equal(validOccupationEm.flushMock.mock.callCount(), 1);
     });
+
+    it('uploadVideo checks step guard before reading multipart body and persists key on success', async () => {
+      // Arrange
+      const notReadyEnrollment = new Enrollment();
+      notReadyEnrollment.id = '40';
+      notReadyEnrollment.publicId = '0195a3d4-7c1b-7000-8000-000000000040';
+      notReadyEnrollment.phoneNumber = '09123456789';
+      notReadyEnrollment.status = EnrollmentStatus.IN_PROGRESS;
+      notReadyEnrollment.currentStep = EnrollmentStep.OCCUPATION;
+      notReadyEnrollment.expiresAt = new Date(Date.now() + 60_000);
+      const isMultipartSpy = mock.fn(() => true);
+      const notReadyStorageUpload = mock.fn(async () => undefined);
+      const notReadySvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        createMockEntityManager({ existing: notReadyEnrollment }).em,
+        new EnrollmentStateMachineService(),
+        {
+          upload: notReadyStorageUpload,
+          delete: mock.fn(async () => undefined),
+        } as unknown as StorageService,
+      );
+
+      const readyEnrollment = new Enrollment();
+      readyEnrollment.id = '41';
+      readyEnrollment.publicId = '0195a3d4-7c1b-7000-8000-000000000041';
+      readyEnrollment.phoneNumber = '09123456789';
+      readyEnrollment.status = EnrollmentStatus.IN_PROGRESS;
+      readyEnrollment.currentStep = EnrollmentStep.VIDEO_VERIFICATION;
+      readyEnrollment.expiresAt = new Date(Date.now() + 60_000);
+      const readyEm = createMockEntityManager({ existing: readyEnrollment });
+      const uploadCalls: Array<{ key: string; contentType: string; bytes: Buffer }> = [];
+      const readySvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        readyEm.em,
+        new EnrollmentStateMachineService(),
+        {
+          upload: mock.fn(async (key: string, stream: Readable, contentType: string) => {
+            const chunks: Buffer[] = [];
+            for await (const chunk of stream) {
+              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            }
+            uploadCalls.push({ key, contentType, bytes: Buffer.concat(chunks) });
+          }),
+          delete: mock.fn(async () => undefined),
+        } as unknown as StorageService,
+      );
+      const mp4Payload = Buffer.from([
+        0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02,
+        0x00,
+      ]);
+      let stepError: unknown;
+
+      // Act
+      try {
+        await notReadySvc.uploadVideo(notReadyEnrollment.publicId, {
+          isMultipart: isMultipartSpy,
+          parts: mock.fn(() => {
+            throw new Error('Should not read body');
+          }) as never,
+        });
+        assert.fail('Expected 409 ENROLLMENT_STEP_NOT_ALLOWED');
+      } catch (error) {
+        stepError = error;
+      }
+
+      const result = await readySvc.uploadVideo(readyEnrollment.publicId, {
+        isMultipart: () => true,
+        parts: async function* () {
+          yield {
+            type: 'file',
+            fieldname: 'video',
+            filename: 'misleading.png',
+            encoding: '7bit',
+            mimetype: 'image/png',
+            file: Readable.from([mp4Payload]) as never,
+            fields: {},
+            toBuffer: async () => mp4Payload,
+          };
+        },
+      });
+
+      // Assert
+      assert.ok(stepError instanceof AppException);
+      assert.equal(stepError.getStatus(), HttpStatus.CONFLICT);
+      assert.equal(stepError.code, 'ENROLLMENT_STEP_NOT_ALLOWED');
+      assert.equal(isMultipartSpy.mock.callCount(), 0);
+      assert.equal(notReadyStorageUpload.mock.callCount(), 0);
+
+      assert.equal(uploadCalls.length, 1);
+      assert.match(
+        uploadCalls[0].key,
+        /^enrollments\/0195a3d4-7c1b-7000-8000-000000000041\/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.mp4$/,
+      );
+      assert.equal(uploadCalls[0].contentType, 'video/mp4');
+      assert.deepEqual(uploadCalls[0].bytes, mp4Payload);
+      assert.equal(readyEnrollment.videoKey, uploadCalls[0].key);
+      assert.equal(readyEnrollment.status, EnrollmentStatus.PENDING_REVIEW);
+      assert.equal(readyEnrollment.currentStep, EnrollmentStep.COMPLETED);
+      assert.equal(readyEm.flushMock.mock.callCount(), 1);
+      assert.equal(result.status, EnrollmentStatus.PENDING_REVIEW);
+      assert.equal(result.currentStep, EnrollmentStep.COMPLETED);
+    });
+
+    it('uploadVideo deletes uploaded S3 object when flush throws OptimisticLockError or enrollment expires mid-upload', async () => {
+      // Arrange
+      const lockEnrollment = new Enrollment();
+      lockEnrollment.id = '42';
+      lockEnrollment.publicId = '0195a3d4-7c1b-7000-8000-000000000042';
+      lockEnrollment.phoneNumber = '09123456789';
+      lockEnrollment.status = EnrollmentStatus.IN_PROGRESS;
+      lockEnrollment.currentStep = EnrollmentStep.VIDEO_VERIFICATION;
+      lockEnrollment.expiresAt = new Date(Date.now() + 60_000);
+      const lockDeleteMock = mock.fn(async (_key: string) => {
+        void _key;
+      });
+      const lockEm = createMockEntityManager({
+        existing: lockEnrollment,
+        flushImpl: async () => {
+          throw new OptimisticLockError('stale', lockEnrollment);
+        },
+      });
+      const lockSvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        lockEm.em,
+        new EnrollmentStateMachineService(),
+        {
+          upload: mock.fn(async (_k: string, stream: Readable) => {
+            for await (const _chunk of stream) {
+              void _chunk;
+            }
+          }),
+          delete: lockDeleteMock,
+        } as unknown as StorageService,
+      );
+
+      const expiringEnrollment = new Enrollment();
+      expiringEnrollment.id = '43';
+      expiringEnrollment.publicId = '0195a3d4-7c1b-7000-8000-000000000043';
+      expiringEnrollment.phoneNumber = '09123456789';
+      expiringEnrollment.status = EnrollmentStatus.IN_PROGRESS;
+      expiringEnrollment.currentStep = EnrollmentStep.VIDEO_VERIFICATION;
+      expiringEnrollment.expiresAt = new Date(Date.now() + 300);
+      const expiringDeleteMock = mock.fn(async () => undefined);
+      const expiringEm = createMockEntityManager({ existing: expiringEnrollment });
+      const expiringSvc = new EnrollmentsService(
+        {} as RedisService,
+        createMockAppConfigService() as AppConfigService,
+        expiringEm.em,
+        new EnrollmentStateMachineService(),
+        {
+          upload: mock.fn(async (_k: string, stream: Readable) => {
+            for await (const _chunk of stream) {
+              void _chunk;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 400));
+          }),
+          delete: expiringDeleteMock,
+        } as unknown as StorageService,
+      );
+
+      const mp4Payload = Buffer.from([
+        0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+      ]);
+      const makeReq = () => ({
+        isMultipart: () => true,
+        parts: async function* () {
+          yield {
+            type: 'file' as const,
+            fieldname: 'video',
+            filename: 'selfie.mp4',
+            encoding: '7bit',
+            mimetype: 'video/mp4',
+            file: Readable.from([mp4Payload]) as never,
+            fields: {},
+            toBuffer: async () => mp4Payload,
+          };
+        },
+      });
+      let lockError: unknown;
+      let expiredError: unknown;
+
+      // Act
+      try {
+        await lockSvc.uploadVideo(lockEnrollment.publicId, makeReq());
+        assert.fail('Expected OptimisticLockError');
+      } catch (error) {
+        lockError = error;
+      }
+
+      try {
+        await expiringSvc.uploadVideo(expiringEnrollment.publicId, makeReq());
+        assert.fail('Expected ENROLLMENT_EXPIRED');
+      } catch (error) {
+        expiredError = error;
+      }
+
+      // Assert
+      assert.ok(lockError instanceof OptimisticLockError);
+      assert.equal(lockDeleteMock.mock.callCount(), 1);
+      assert.equal(lockDeleteMock.mock.calls[0].arguments[0], lockEnrollment.videoKey);
+
+      assert.ok(expiredError instanceof AppException);
+      assert.equal(expiredError.getStatus(), HttpStatus.GONE);
+      assert.equal(expiredError.code, 'ENROLLMENT_EXPIRED');
+      assert.equal(expiringDeleteMock.mock.callCount(), 1);
+      assert.equal(expiringEnrollment.status, EnrollmentStatus.EXPIRED);
+      assert.equal(expiringEnrollment.videoKey, null);
+      assert.equal(expiringEm.flushMock.mock.callCount(), 1);
+    });
   });
 
   describe('EnrollmentsController', () => {
@@ -1228,6 +1466,13 @@ describe('EnrollmentsModule unit tests', () => {
           {
             provide: EntityManager,
             useValue: em,
+          },
+          {
+            provide: StorageService,
+            useValue: {
+              upload: mock.fn(async () => undefined),
+              delete: mock.fn(async () => undefined),
+            },
           },
         ],
       }).compile();
@@ -1299,6 +1544,13 @@ describe('EnrollmentsModule unit tests', () => {
           {
             provide: EntityManager,
             useValue: em,
+          },
+          {
+            provide: StorageService,
+            useValue: {
+              upload: mock.fn(async () => undefined),
+              delete: mock.fn(async () => undefined),
+            },
           },
         ],
       }).compile();

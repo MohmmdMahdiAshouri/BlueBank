@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import * as http from 'node:http';
+import { PassThrough } from 'node:stream';
+import {
+  AbortMultipartUploadCommand,
+  DeleteObjectsCommand,
+  HeadObjectCommand,
+  ListMultipartUploadsCommand,
+  ListObjectsV2Command,
+  type S3Client,
+} from '@aws-sdk/client-s3';
+import fastifyMultipart from '@fastify/multipart';
 import { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import {
   Body,
@@ -20,6 +31,7 @@ import { REDIS_CLIENT } from '../common/redis/redis.constants';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../common/result/api-result.types';
 import { AppConfigService } from '../config/app-config.service';
 import { validateEnv, type Env } from '../config/env.config';
+import { S3_CLIENT } from '../storage/storage.constants';
 import type { EnrollmentStateResponseDto } from './enrollment-state.schema';
 import { Enrollment } from './entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
@@ -53,7 +65,118 @@ const E2E_TEST_PHONE_NUMBERS = [
   '09129998877',
   '09128880011',
   '09127770011',
+  '09126660011',
+  '09126660022',
+  '09126660033',
+  '09126660044',
+  '09126660055',
+  '09126660066',
+  '09126660077',
 ];
+
+function buildMp4Sample(sizeBytes = 64): Buffer {
+  const buf = Buffer.alloc(Math.max(sizeBytes, 24), 0xaa);
+  Buffer.from([
+    0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00,
+    0x69, 0x73, 0x6f, 0x6d, 0x69, 0x73, 0x6f, 0x32,
+  ]).copy(buf, 0);
+  return buf;
+}
+
+function buildWebmSample(sizeBytes = 64): Buffer {
+  const header = Buffer.from([
+    0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81, 0x01, 0x42, 0x82, 0x84,
+    0x77, 0x65, 0x62, 0x6d, 0x42, 0x87, 0x81, 0x02,
+  ]);
+  const buf = Buffer.alloc(Math.max(sizeBytes, header.length), 0xbb);
+  header.copy(buf, 0);
+  return buf;
+}
+
+function buildMultipartBody(options: {
+  boundary: string;
+  parts: Array<
+    | {
+        kind: 'file';
+        fieldName: string;
+        fileName: string;
+        contentType: string;
+        data: Buffer;
+      }
+    | {
+        kind: 'field';
+        fieldName: string;
+        value: string;
+      }
+  >;
+}): Buffer {
+  const chunks: Buffer[] = [];
+  for (const part of options.parts) {
+    if (part.kind === 'file') {
+      chunks.push(
+        Buffer.from(
+          `--${options.boundary}\r\nContent-Disposition: form-data; name="${part.fieldName}"; filename="${part.fileName}"\r\nContent-Type: ${part.contentType}\r\n\r\n`,
+          'utf8',
+        ),
+      );
+      chunks.push(part.data);
+      chunks.push(Buffer.from('\r\n', 'utf8'));
+    } else {
+      chunks.push(
+        Buffer.from(
+          `--${options.boundary}\r\nContent-Disposition: form-data; name="${part.fieldName}"\r\n\r\n${part.value}\r\n`,
+          'utf8',
+        ),
+      );
+    }
+  }
+  chunks.push(Buffer.from(`--${options.boundary}--\r\n`, 'utf8'));
+  return Buffer.concat(chunks);
+}
+
+async function listSiloKeysForPrefix(
+  s3Client: S3Client,
+  bucket: string,
+  prefix: string,
+): Promise<string[]> {
+  const response = await s3Client.send(
+    new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix }),
+  );
+  return (response.Contents ?? [])
+    .map((item) => item.Key)
+    .filter((key): key is string => typeof key === 'string');
+}
+
+async function cleanupSiloPrefix(
+  s3Client: S3Client,
+  bucket: string,
+  prefix: string,
+): Promise<void> {
+  const keys = await listSiloKeysForPrefix(s3Client, bucket, prefix);
+  if (keys.length > 0) {
+    await s3Client.send(
+      new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: { Objects: keys.map((Key) => ({ Key })) },
+      }),
+    );
+  }
+
+  const multipart = await s3Client.send(
+    new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: prefix }),
+  );
+  for (const upload of multipart.Uploads ?? []) {
+    if (upload.Key && upload.UploadId) {
+      await s3Client.send(
+        new AbortMultipartUploadCommand({
+          Bucket: bucket,
+          Key: upload.Key,
+          UploadId: upload.UploadId,
+        }),
+      );
+    }
+  }
+}
 
 @Public()
 @Controller('probe-enrollment-optimistic-lock')
@@ -430,10 +553,18 @@ async function createEnrollmentsE2eApp(
   const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
-    new FastifyAdapter({ logger: false }),
+    new FastifyAdapter({ logger: false, bodyLimit: mockConfig.get('BODY_LIMIT') }),
     { bufferLogs: true },
   );
 
+  await app.register(fastifyMultipart, {
+    throwFileSizeLimit: true,
+    limits: {
+      files: 1,
+      fields: 0,
+      fileSize: 20 * 1024 * 1024,
+    },
+  });
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix('api', {
     exclude: [{ path: 'health', method: RequestMethod.GET }],
@@ -451,6 +582,7 @@ async function createEnrollmentsE2eApp(
 
 describe('Enrollments API (e2e)', () => {
   const apps: NestFastifyApplication[] = [];
+  const siloPrefixesToClean: string[] = [];
   let testStartedAt = new Date();
 
   beforeEach(() => {
@@ -461,6 +593,13 @@ describe('Enrollments API (e2e)', () => {
     while (apps.length > 0) {
       const app = apps.pop();
       if (app) {
+        const s3Client = app.get<S3Client>(S3_CLIENT);
+        const bucket = app.get(AppConfigService).get('S3_BUCKET');
+        for (const prefix of siloPrefixesToClean) {
+          await cleanupSiloPrefix(s3Client, bucket, prefix);
+        }
+        siloPrefixesToClean.length = 0;
+
         const orm = app.get(MikroORM);
         if (await orm.isConnected()) {
           const em = orm.em.fork();
@@ -2010,5 +2149,766 @@ describe('Enrollments API (e2e)', () => {
     const unchanged = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
     assert.equal(unchanged.currentStep, EnrollmentStep.OCCUPATION);
     assert.equal(unchanged.occupation, null);
+  });
+
+  it('PUT /api/v1/enrollments/:publicId/video uploads MP4 & WebM to Silo, ignores filename/Content-Type, moves to PENDING_REVIEW, and locks further edits', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const s3Client = app.get<S3Client>(S3_CLIENT);
+    const bucket = app.get(AppConfigService).get('S3_BUCKET');
+
+    const createEnrollmentAtVideoStep = async (
+      phoneNumber: string,
+      otp: string,
+      nationalCode: string,
+      username: string,
+    ): Promise<string> => {
+      const challengeKey = buildEnrollmentChallengeKey(phoneNumber, TEST_CHALLENGE_SECRET);
+      store.set(challengeKey, {
+        value: await hashEnrollmentOtp(otp, challengeKey, TEST_CHALLENGE_SECRET),
+        ttlSeconds: 120,
+      });
+      const verifyRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/enrollments/verify',
+        payload: { phoneNumber, otp },
+      });
+      const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+      siloPrefixesToClean.push(`enrollments/${publicId}/`);
+
+      const natRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/national-code`,
+        payload: { nationalCode },
+      });
+      assert.equal(natRes.statusCode, 200);
+      const nameRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/full-name`,
+        payload: { firstName: 'علی', lastName: 'کریمی' },
+      });
+      assert.equal(nameRes.statusCode, 200);
+      const birthRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/birth-date`,
+        payload: { birthDate: '1998-05-14' },
+      });
+      assert.equal(birthRes.statusCode, 200);
+      const refRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/referral-code`,
+        payload: { referralCode: null },
+      });
+      assert.equal(refRes.statusCode, 200);
+      const userRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/username`,
+        payload: { username },
+      });
+      assert.equal(userRes.statusCode, 200);
+      const passRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/password`,
+        payload: { password: 'BlueBank2026' },
+      });
+      assert.equal(passRes.statusCode, 200);
+      const occRes = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/occupation`,
+        payload: { occupationCode: 'SOFTWARE_IT_SPECIALIST' },
+      });
+      assert.equal(occRes.statusCode, 200);
+      return publicId;
+    };
+
+    const mp4Phone = '09126660011';
+    const mp4PublicId = await createEnrollmentAtVideoStep(
+      mp4Phone,
+      '111222',
+      '0040000079',
+      'video_mp4_user',
+    );
+    const webmPublicId = await createEnrollmentAtVideoStep(
+      '09126660022',
+      '333444',
+      '0050000098',
+      'video_webm_user',
+    );
+
+    const mp4Bytes = buildMp4Sample(1024);
+    const mp4Boundary = '----bluebank-mp4-boundary';
+    const mp4Body = buildMultipartBody({
+      boundary: mp4Boundary,
+      parts: [
+        {
+          kind: 'file',
+          fieldName: 'video',
+          fileName: 'fake.png',
+          contentType: 'image/png',
+          data: mp4Bytes,
+        },
+      ],
+    });
+
+    const webmBytes = buildWebmSample(1024);
+    const webmBoundary = '----bluebank-webm-boundary';
+    const webmBody = buildMultipartBody({
+      boundary: webmBoundary,
+      parts: [
+        {
+          kind: 'file',
+          fieldName: 'video',
+          fileName: 'clip.bin',
+          contentType: 'application/octet-stream',
+          data: webmBytes,
+        },
+      ],
+    });
+
+    // Act
+    const mp4Res = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${mp4PublicId}/video`,
+      remoteAddress: '203.0.113.101',
+      headers: { 'content-type': `multipart/form-data; boundary=${mp4Boundary}` },
+      payload: mp4Body,
+    });
+    const webmRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${webmPublicId}/video`,
+      remoteAddress: '203.0.113.102',
+      headers: { 'content-type': `multipart/form-data; boundary=${webmBoundary}` },
+      payload: webmBody,
+    });
+
+    const getStateRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/enrollments/${mp4PublicId}`,
+    });
+
+    const reVerifyKey = buildEnrollmentChallengeKey(mp4Phone, TEST_CHALLENGE_SECRET);
+    store.set(reVerifyKey, {
+      value: await hashEnrollmentOtp('555666', reVerifyKey, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const reVerifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: mp4Phone, otp: '555666' },
+    });
+    const lockedNationalCodeRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${mp4PublicId}/national-code`,
+      payload: { nationalCode: '0040000079' },
+    });
+    const secondVideoRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${mp4PublicId}/video`,
+      remoteAddress: '203.0.113.103',
+      headers: { 'content-type': `multipart/form-data; boundary=${mp4Boundary}` },
+      payload: mp4Body,
+    });
+
+    // Assert
+    assert.equal(mp4Res.statusCode, 200);
+    const mp4Data = mp4Res.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    assert.equal(mp4Data.publicId, mp4PublicId);
+    assert.equal(mp4Data.status, EnrollmentStatus.PENDING_REVIEW);
+    assert.equal(mp4Data.currentStep, EnrollmentStep.COMPLETED);
+
+    assert.equal(webmRes.statusCode, 200);
+    const webmData = webmRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    assert.equal(webmData.status, EnrollmentStatus.PENDING_REVIEW);
+    assert.equal(webmData.currentStep, EnrollmentStep.COMPLETED);
+
+    assert.equal(getStateRes.statusCode, 200);
+    assert.equal(
+      getStateRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data.status,
+      EnrollmentStatus.PENDING_REVIEW,
+    );
+
+    const savedMp4 = await orm.em.fork().findOneOrFail(Enrollment, { publicId: mp4PublicId });
+    assert.ok(savedMp4.videoKey);
+    assert.match(
+      savedMp4.videoKey,
+      new RegExp(
+        `^enrollments/${mp4PublicId}/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.mp4$`,
+      ),
+    );
+    const headMp4 = await s3Client.send(
+      new HeadObjectCommand({ Bucket: bucket, Key: savedMp4.videoKey }),
+    );
+    assert.equal(headMp4.ContentLength, mp4Bytes.length);
+    assert.equal(headMp4.ContentType, 'video/mp4');
+
+    const savedWebm = await orm.em.fork().findOneOrFail(Enrollment, { publicId: webmPublicId });
+    assert.ok(savedWebm.videoKey);
+    assert.match(savedWebm.videoKey, /\.webm$/);
+    const headWebm = await s3Client.send(
+      new HeadObjectCommand({ Bucket: bucket, Key: savedWebm.videoKey }),
+    );
+    assert.equal(headWebm.ContentLength, webmBytes.length);
+    assert.equal(headWebm.ContentType, 'video/webm');
+
+    assert.equal(reVerifyRes.statusCode, 200);
+    const reVerifyData = reVerifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    assert.equal(reVerifyData.publicId, mp4PublicId);
+    assert.equal(reVerifyData.status, EnrollmentStatus.PENDING_REVIEW);
+    assert.equal(reVerifyData.currentStep, EnrollmentStep.COMPLETED);
+
+    assert.equal(lockedNationalCodeRes.statusCode, 409);
+    assert.equal(lockedNationalCodeRes.json<ApiErrorResponse>().error.code, 'ENROLLMENT_LOCKED');
+    assert.equal(secondVideoRes.statusCode, 409);
+    assert.equal(secondVideoRes.json<ApiErrorResponse>().error.code, 'ENROLLMENT_LOCKED');
+
+    const storedMp4Keys = await listSiloKeysForPrefix(
+      s3Client,
+      bucket,
+      `enrollments/${mp4PublicId}/`,
+    );
+    assert.deepEqual(storedMp4Keys, [savedMp4.videoKey]);
+  });
+
+  it('rejects video before OCCUPATION is done (409 ENROLLMENT_STEP_NOT_ALLOWED), missing file (400 VIDEO_REQUIRED), and invalid magic bytes (415 VIDEO_TYPE_NOT_ALLOWED) with zero objects stored', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const s3Client = app.get<S3Client>(S3_CLIENT);
+    const bucket = app.get(AppConfigService).get('S3_BUCKET');
+
+    const phone = '09126660033';
+    const key = buildEnrollmentChallengeKey(phone, TEST_CHALLENGE_SECRET);
+    store.set(key, {
+      value: await hashEnrollmentOtp('123456', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: phone, otp: '123456' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    siloPrefixesToClean.push(`enrollments/${publicId}/`);
+
+    const mp4Boundary = '----bluebank-early-boundary';
+    const mp4Body = buildMultipartBody({
+      boundary: mp4Boundary,
+      parts: [
+        {
+          kind: 'file',
+          fieldName: 'video',
+          fileName: 'selfie.mp4',
+          contentType: 'video/mp4',
+          data: buildMp4Sample(256),
+        },
+      ],
+    });
+
+    // Act
+    const earlyRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/video`,
+      remoteAddress: '203.0.113.110',
+      headers: { 'content-type': `multipart/form-data; boundary=${mp4Boundary}` },
+      payload: mp4Body,
+    });
+
+    // Advance enrollment to VIDEO_VERIFICATION for payload error checks
+    const stepEm = orm.em.fork();
+    const enrollment = await stepEm.findOneOrFail(Enrollment, { publicId });
+    enrollment.status = EnrollmentStatus.IN_PROGRESS;
+    enrollment.currentStep = EnrollmentStep.VIDEO_VERIFICATION;
+    await stepEm.flush();
+
+    const jsonNotMultipartRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/video`,
+      remoteAddress: '203.0.113.111',
+      payload: {},
+    });
+    const emptyMultipartBoundary = '----bluebank-empty-boundary';
+    const emptyMultipartRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/video`,
+      remoteAddress: '203.0.113.112',
+      headers: { 'content-type': `multipart/form-data; boundary=${emptyMultipartBoundary}` },
+      payload: Buffer.from(`--${emptyMultipartBoundary}--\r\n`, 'utf8'),
+    });
+    const wrongFieldBoundary = '----bluebank-wrong-field';
+    const wrongFieldRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/video`,
+      remoteAddress: '203.0.113.113',
+      headers: { 'content-type': `multipart/form-data; boundary=${wrongFieldBoundary}` },
+      payload: buildMultipartBody({
+        boundary: wrongFieldBoundary,
+        parts: [
+          {
+            kind: 'file',
+            fieldName: 'avatar',
+            fileName: 'selfie.mp4',
+            contentType: 'video/mp4',
+            data: buildMp4Sample(64),
+          },
+        ],
+      }),
+    });
+
+    const pngBoundary = '----bluebank-png-boundary';
+    const pngData = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52,
+    ]);
+    const pngRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/video`,
+      remoteAddress: '203.0.113.114',
+      headers: { 'content-type': `multipart/form-data; boundary=${pngBoundary}` },
+      payload: buildMultipartBody({
+        boundary: pngBoundary,
+        parts: [
+          {
+            kind: 'file',
+            fieldName: 'video',
+            fileName: 'selfie.mp4',
+            contentType: 'video/mp4',
+            data: pngData,
+          },
+        ],
+      }),
+    });
+
+    const mkvBoundary = '----bluebank-mkv-boundary';
+    const mkvData = Buffer.from([
+      0x1a, 0x45, 0xdf, 0xa3, 0x97, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81, 0x01, 0x42, 0x82,
+      0x88, 0x6d, 0x61, 0x74, 0x72, 0x6f, 0x73, 0x6b, 0x61, 0x42, 0x87, 0x81, 0x04,
+    ]);
+    const mkvRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/video`,
+      remoteAddress: '203.0.113.115',
+      headers: { 'content-type': `multipart/form-data; boundary=${mkvBoundary}` },
+      payload: buildMultipartBody({
+        boundary: mkvBoundary,
+        parts: [
+          {
+            kind: 'file',
+            fieldName: 'video',
+            fileName: 'selfie.webm',
+            contentType: 'video/webm',
+            data: mkvData,
+          },
+        ],
+      }),
+    });
+
+    // Assert
+    assert.equal(earlyRes.statusCode, 409);
+    assert.equal(earlyRes.json<ApiErrorResponse>().error.code, 'ENROLLMENT_STEP_NOT_ALLOWED');
+
+    assert.equal(jsonNotMultipartRes.statusCode, 400);
+    assert.equal(jsonNotMultipartRes.json<ApiErrorResponse>().error.code, 'VIDEO_REQUIRED');
+
+    assert.equal(emptyMultipartRes.statusCode, 400);
+    assert.equal(emptyMultipartRes.json<ApiErrorResponse>().error.code, 'VIDEO_REQUIRED');
+
+    assert.equal(wrongFieldRes.statusCode, 400);
+    assert.equal(wrongFieldRes.json<ApiErrorResponse>().error.code, 'VIDEO_REQUIRED');
+
+    assert.equal(pngRes.statusCode, 415);
+    assert.equal(pngRes.json<ApiErrorResponse>().error.code, 'VIDEO_TYPE_NOT_ALLOWED');
+
+    assert.equal(mkvRes.statusCode, 415);
+    assert.equal(mkvRes.json<ApiErrorResponse>().error.code, 'VIDEO_TYPE_NOT_ALLOWED');
+
+    const extraFieldBoundary = '----bluebank-extra-field-boundary';
+    const extraFieldRes = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/video`,
+      remoteAddress: '203.0.113.116',
+      headers: { 'content-type': `multipart/form-data; boundary=${extraFieldBoundary}` },
+      payload: buildMultipartBody({
+        boundary: extraFieldBoundary,
+        parts: [
+          {
+            kind: 'file',
+            fieldName: 'video',
+            fileName: 'selfie.mp4',
+            contentType: 'video/mp4',
+            data: buildMp4Sample(128),
+          },
+          {
+            kind: 'field',
+            fieldName: 'extra',
+            value: 'disallowed',
+          },
+        ],
+      }),
+    });
+
+    assert.equal(extraFieldRes.statusCode, 400);
+    assert.equal(extraFieldRes.json<ApiErrorResponse>().error.code, 'VIDEO_REQUIRED');
+
+    const storedKeys = await listSiloKeysForPrefix(s3Client, bucket, `enrollments/${publicId}/`);
+    assert.deepEqual(storedKeys, []);
+  });
+
+  it('aborts upload immediately on > 20 MB stream with 413 VIDEO_TOO_LARGE without waiting for EOF and leaves no object or multipart upload in Silo', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const s3Client = app.get<S3Client>(S3_CLIENT);
+    const bucket = app.get(AppConfigService).get('S3_BUCKET');
+
+    const phone = '09126660044';
+    const key = buildEnrollmentChallengeKey(phone, TEST_CHALLENGE_SECRET);
+    store.set(key, {
+      value: await hashEnrollmentOtp('223344', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: phone, otp: '223344' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    siloPrefixesToClean.push(`enrollments/${publicId}/`);
+
+    const stepEm = orm.em.fork();
+    const enrollment = await stepEm.findOneOrFail(Enrollment, { publicId });
+    enrollment.status = EnrollmentStatus.IN_PROGRESS;
+    enrollment.currentStep = EnrollmentStep.VIDEO_VERIFICATION;
+    await stepEm.flush();
+
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const listenUrl = await app.getUrl();
+    const parsedUrl = new URL(listenUrl);
+    const boundary = '----bluebank-oversize-boundary';
+    const preamble = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="big.mp4"\r\nContent-Type: video/mp4\r\n\r\n`,
+      'utf8',
+    );
+    const epilogue = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+    // Send > 20 MB, then stall before closing so test proves 413 returns without waiting for EOF
+    let holdTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // Act
+    const response = await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: parsedUrl.hostname,
+          port: Number(parsedUrl.port),
+          path: `/api/v1/enrollments/${publicId}/video`,
+          method: 'PUT',
+          headers: {
+            'content-type': `multipart/form-data; boundary=${boundary}`,
+            'transfer-encoding': 'chunked',
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => {
+            if (holdTimer) {
+              clearTimeout(holdTimer);
+            }
+            req.destroy();
+            resolve({
+              statusCode: res.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString('utf8'),
+            });
+          });
+        },
+      );
+      req.on('error', (err) => {
+        if ((err as NodeJS.ErrnoException).code === 'ECONNRESET') {
+          return;
+        }
+        reject(err);
+      });
+
+      req.write(preamble);
+      req.write(buildMp4Sample(1024 * 1024));
+      for (let mb = 1; mb < 21; mb += 1) {
+        req.write(Buffer.alloc(1024 * 1024, 0x55));
+      }
+      // Deliberately withhold epilogue and keep socket open for 15s unless server aborts immediately
+      holdTimer = setTimeout(() => {
+        req.end(epilogue);
+      }, 15_000);
+    });
+
+    // Assert
+    assert.equal(response.statusCode, 413);
+    const body = JSON.parse(response.body) as ApiErrorResponse;
+    assert.equal(body.error.code, 'VIDEO_TOO_LARGE');
+
+    const storedKeys = await listSiloKeysForPrefix(s3Client, bucket, `enrollments/${publicId}/`);
+    assert.deepEqual(storedKeys, []);
+    const activeUploads = await s3Client.send(
+      new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: `enrollments/${publicId}/` }),
+    );
+    assert.equal((activeUploads.Uploads ?? []).length, 0);
+
+    const saved = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
+    assert.equal(saved.status, EnrollmentStatus.IN_PROGRESS);
+    assert.equal(saved.currentStep, EnrollmentStep.VIDEO_VERIFICATION);
+    assert.equal(saved.videoKey, null);
+  });
+
+  it('expires enrollment mid-upload when expiresAt passes during transfer, returns 410 ENROLLMENT_EXPIRED, sets status EXPIRED, and leaves no object in Silo', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const s3Client = app.get<S3Client>(S3_CLIENT);
+    const bucket = app.get(AppConfigService).get('S3_BUCKET');
+
+    const phone = '09126660055';
+    const key = buildEnrollmentChallengeKey(phone, TEST_CHALLENGE_SECRET);
+    store.set(key, {
+      value: await hashEnrollmentOtp('445566', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: phone, otp: '445566' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    siloPrefixesToClean.push(`enrollments/${publicId}/`);
+
+    const stepEm = orm.em.fork();
+    const enrollment = await stepEm.findOneOrFail(Enrollment, { publicId });
+    enrollment.status = EnrollmentStatus.IN_PROGRESS;
+    enrollment.currentStep = EnrollmentStep.VIDEO_VERIFICATION;
+    enrollment.expiresAt = new Date(Date.now() + 1_000);
+    await stepEm.flush();
+
+    const boundary = '----bluebank-expiry-boundary';
+    const slowStream = new PassThrough();
+    slowStream.write(
+      `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="slow.mp4"\r\nContent-Type: video/mp4\r\n\r\n`,
+    );
+    slowStream.write(buildMp4Sample(512));
+    setTimeout(() => {
+      slowStream.write(Buffer.alloc(512, 0x33));
+      slowStream.end(`\r\n--${boundary}--\r\n`);
+    }, 1_300);
+
+    // Act
+    const response = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/enrollments/${publicId}/video`,
+      remoteAddress: '203.0.113.120',
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: slowStream,
+    });
+
+    // Assert
+    assert.equal(response.statusCode, 410);
+    const body = response.json<ApiErrorResponse>();
+    assert.equal(body.error.code, 'ENROLLMENT_EXPIRED');
+
+    const storedKeys = await listSiloKeysForPrefix(s3Client, bucket, `enrollments/${publicId}/`);
+    assert.deepEqual(storedKeys, []);
+
+    const saved = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
+    assert.equal(saved.status, EnrollmentStatus.EXPIRED);
+    assert.equal(saved.videoKey, null);
+  });
+
+  it('cleans up Silo object and multipart upload when client aborts mid-stream', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const s3Client = app.get<S3Client>(S3_CLIENT);
+    const bucket = app.get(AppConfigService).get('S3_BUCKET');
+
+    const phone = '09126660066';
+    const key = buildEnrollmentChallengeKey(phone, TEST_CHALLENGE_SECRET);
+    store.set(key, {
+      value: await hashEnrollmentOtp('667788', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: phone, otp: '667788' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    siloPrefixesToClean.push(`enrollments/${publicId}/`);
+
+    const stepEm = orm.em.fork();
+    const enrollment = await stepEm.findOneOrFail(Enrollment, { publicId });
+    enrollment.status = EnrollmentStatus.IN_PROGRESS;
+    enrollment.currentStep = EnrollmentStep.VIDEO_VERIFICATION;
+    await stepEm.flush();
+
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const listenUrl = await app.getUrl();
+    const parsedUrl = new URL(listenUrl);
+    const boundary = '----bluebank-abort-boundary';
+
+    // Act
+    await new Promise<void>((resolve) => {
+      const req = http.request({
+        hostname: parsedUrl.hostname,
+        port: Number(parsedUrl.port),
+        path: `/api/v1/enrollments/${publicId}/video`,
+        method: 'PUT',
+        headers: {
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+          'transfer-encoding': 'chunked',
+        },
+      });
+      req.on('error', () => resolve());
+      req.on('close', () => resolve());
+
+      req.write(
+        `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="abort.mp4"\r\nContent-Type: video/mp4\r\n\r\n`,
+      );
+      req.write(buildMp4Sample(1024));
+      // Send > 5 MB so multipart part 1 reaches Silo before client aborts socket
+      req.write(Buffer.alloc(6 * 1024 * 1024, 0x44));
+      setTimeout(() => {
+        req.destroy();
+      }, 150);
+    });
+
+    // Wait briefly for server cleanup hook to finish deleting/aborting in Silo
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    // Assert
+    const storedKeys = await listSiloKeysForPrefix(s3Client, bucket, `enrollments/${publicId}/`);
+    assert.deepEqual(storedKeys, []);
+    const activeUploads = await s3Client.send(
+      new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: `enrollments/${publicId}/` }),
+    );
+    assert.equal((activeUploads.Uploads ?? []).length, 0);
+
+    const saved = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
+    assert.equal(saved.status, EnrollmentStatus.IN_PROGRESS);
+    assert.equal(saved.currentStep, EnrollmentStep.VIDEO_VERIFICATION);
+    assert.equal(saved.videoKey, null);
+  });
+
+  it('deletes losing upload object from Silo on concurrent video upload race (409 ENROLLMENT_CHANGED) and rejects unknown publicId (404)', async () => {
+    // Arrange
+    const { app, store } = await createEnrollmentsE2eApp();
+    apps.push(app);
+    const orm = app.get(MikroORM);
+    const s3Client = app.get<S3Client>(S3_CLIENT);
+    const bucket = app.get(AppConfigService).get('S3_BUCKET');
+
+    const phone = '09126660077';
+    const key = buildEnrollmentChallengeKey(phone, TEST_CHALLENGE_SECRET);
+    store.set(key, {
+      value: await hashEnrollmentOtp('778899', key, TEST_CHALLENGE_SECRET),
+      ttlSeconds: 120,
+    });
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/enrollments/verify',
+      payload: { phoneNumber: phone, otp: '778899' },
+    });
+    const { publicId } = verifyRes.json<ApiSuccessResponse<EnrollmentStateResponseDto>>().data;
+    siloPrefixesToClean.push(`enrollments/${publicId}/`);
+
+    const stepEm = orm.em.fork();
+    const enrollment = await stepEm.findOneOrFail(Enrollment, { publicId });
+    enrollment.status = EnrollmentStatus.IN_PROGRESS;
+    enrollment.currentStep = EnrollmentStep.VIDEO_VERIFICATION;
+    await stepEm.flush();
+
+    const boundary = '----bluebank-race-boundary';
+    const bodyA = buildMultipartBody({
+      boundary,
+      parts: [
+        {
+          kind: 'file',
+          fieldName: 'video',
+          fileName: 'a.mp4',
+          contentType: 'video/mp4',
+          data: buildMp4Sample(512),
+        },
+      ],
+    });
+    const bodyB = buildMultipartBody({
+      boundary,
+      parts: [
+        {
+          kind: 'file',
+          fieldName: 'video',
+          fileName: 'b.mp4',
+          contentType: 'video/mp4',
+          data: buildMp4Sample(512),
+        },
+      ],
+    });
+
+    // Act
+    const unknownRes = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/enrollments/0195a3d4-7c1b-7000-8000-999999999999/video',
+      remoteAddress: '203.0.113.130',
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: bodyA,
+    });
+
+    const [raceResA, raceResB] = await Promise.all([
+      app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/video`,
+        remoteAddress: '203.0.113.131',
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload: bodyA,
+      }),
+      app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/video`,
+        remoteAddress: '203.0.113.132',
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload: bodyB,
+      }),
+    ]);
+
+    // Assert
+    assert.equal(unknownRes.statusCode, 404);
+    assert.equal(unknownRes.json<ApiErrorResponse>().error.code, 'ENROLLMENT_NOT_FOUND');
+
+    const statuses = [raceResA.statusCode, raceResB.statusCode].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 409]);
+    const loserRes = raceResA.statusCode === 409 ? raceResA : raceResB;
+    const loserCode = loserRes.json<ApiErrorResponse>().error.code;
+    assert.ok(loserCode === 'ENROLLMENT_CHANGED' || loserCode === 'ENROLLMENT_LOCKED');
+
+    const saved = await orm.em.fork().findOneOrFail(Enrollment, { publicId });
+    assert.equal(saved.status, EnrollmentStatus.PENDING_REVIEW);
+    assert.equal(saved.currentStep, EnrollmentStep.COMPLETED);
+    assert.ok(saved.videoKey);
+
+    const storedKeys = await listSiloKeysForPrefix(s3Client, bucket, `enrollments/${publicId}/`);
+    assert.deepEqual(storedKeys, [saved.videoKey]);
+
+    // Verify tight @RateLimit on PUT /video (short limit = 3 per 1s)
+    const rateLimitIp = '203.0.113.199';
+    const throttleStatuses: number[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const res = await app.inject({
+        method: 'PUT',
+        url: `/api/v1/enrollments/${publicId}/video`,
+        remoteAddress: rateLimitIp,
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload: bodyA,
+      });
+      throttleStatuses.push(res.statusCode);
+    }
+    assert.deepEqual(throttleStatuses, [409, 409, 409, 429]);
   });
 });

@@ -1,5 +1,17 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+  Req,
+  Res,
+} from '@nestjs/common';
+import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Public } from '../auth/decorators/public.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { RateLimit } from '../common/throttler/rate-limit.decorator';
@@ -367,5 +379,82 @@ export class EnrollmentsController {
     @Body(new ZodValidationPipe(enrollmentOccupationSchema)) body: EnrollmentOccupationDto,
   ): Promise<EnrollmentStateResponseDto> {
     return this.enrollmentsService.setOccupation(params.publicId, body.occupationCode);
+  }
+
+  @Put(':publicId/video')
+  @RateLimit({ scope: 'endpoint', short: { limit: 3 }, long: { limit: 10 } })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    required: true,
+    description: 'Multipart form with a single binary MP4 or WebM video file (max 20 MB)',
+    schema: {
+      type: 'object',
+      required: ['video'],
+      properties: {
+        video: {
+          type: 'string',
+          format: 'binary',
+          description: 'Selfie verification video (MP4 or WebM, max 20 MB)',
+        },
+      },
+      additionalProperties: false,
+    },
+  })
+  @ApiEndpoint({
+    summary: 'Upload enrollment verification video',
+    description:
+      'Streams a single MP4 or WebM video file (max 20 MB, verified by magic bytes) to object storage, transitions enrollment to PENDING_REVIEW/COMPLETED, and removes any uploaded object on failure.',
+    params: { publicId: enrollmentPublicIdSchema },
+    response: {
+      status: HttpStatus.OK,
+      description: 'Enrollment verification video uploaded successfully',
+      message: 'Enrollment verification video uploaded successfully',
+      schema: enrollmentStateResponseSchema,
+    },
+    errors: [
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Malformed publicId, non-multipart request, or missing video file',
+      },
+      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.CONFLICT,
+        description: 'Step not allowed, enrollment locked, or stale version',
+      },
+      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.PAYLOAD_TOO_LARGE,
+        description: 'Video file exceeds the 20 MB limit',
+      },
+      {
+        status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+        description: 'Video magic bytes are not valid MP4 or WebM',
+      },
+      { status: HttpStatus.TOO_MANY_REQUESTS, description: 'Endpoint IP rate limit exceeded' },
+    ],
+  })
+  async uploadVideo(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamSchema))
+    params: EnrollmentPublicIdParamDto,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<EnrollmentStateResponseDto> {
+    const abortController = new AbortController();
+    const onReplyClose = () => {
+      if (!reply.raw.writableFinished) {
+        abortController.abort();
+      }
+    };
+    reply.raw.once('close', onReplyClose);
+
+    try {
+      return await this.enrollmentsService.uploadVideo(
+        params.publicId,
+        request,
+        abortController.signal,
+      );
+    } finally {
+      reply.raw.off('close', onReplyClose);
+    }
   }
 }
