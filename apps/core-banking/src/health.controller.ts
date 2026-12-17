@@ -2,7 +2,7 @@ import { Controller, Get, HttpStatus, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { z } from 'zod';
-import { Public } from './auth/decorators/public.decorator';
+import { Public } from './modules/auth/decorators/public.decorator';
 import { DatabaseService } from './common/database/database.service';
 import { AppException } from './common/exceptions/app.exception';
 import { ApiEndpoint } from './docs/api-endpoint.decorator';

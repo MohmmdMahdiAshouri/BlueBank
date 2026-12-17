@@ -10,7 +10,7 @@ import { AppModule } from './app.module';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
 import { setupApiDocs } from './docs/openapi';
-import { resolveRequestId } from './logging/request-id';
+import { resolveRequestId } from './common/logging/request-id';
 
 async function bootstrap() {
   const configContext = await NestFactory.createApplicationContext(AppConfigModule, {
