@@ -1,6 +1,6 @@
 import { PassThrough, type Readable } from 'node:stream';
 import { HttpStatus } from '@nestjs/common';
-import { AppException } from '../../common/exceptions/app.exception';
+import { AppException } from '../../../common/exceptions/app.exception';
 
 export const MAX_VIDEO_FILE_SIZE_BYTES = 20 * 1024 * 1024;
 export const MAX_VIDEO_HEADER_SNIFF_BYTES = 4096;

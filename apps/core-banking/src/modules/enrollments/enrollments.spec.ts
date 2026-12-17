@@ -11,7 +11,7 @@ import { RedisService } from '../../common/redis/redis.service';
 import { AppConfigService } from '../../config/app-config.service';
 import type { Env } from '../../config/env.config';
 import { StorageService } from '../../common/storage/services/storage.service';
-import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
+import { EnrollmentStateMachineService } from './services/enrollment-state-machine.service';
 import { Enrollment } from './entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
 import { Occupation } from './entities/occupation.entity';
@@ -23,10 +23,10 @@ import {
   buildEnrollmentVerifyMissingKey,
   DUMMY_ENROLLMENT_OTP_HASH,
   hashEnrollmentOtp,
-} from './enrollment-challenge.crypto';
-import { enrollmentVerifySchema } from './enrollment-verify.schema';
-import { EnrollmentsController } from './enrollments.controller';
-import { enrollmentChallengeSchema } from './enrollments.schema';
+} from './crypto/enrollment-challenge.crypto';
+import { enrollmentVerifySchema } from './schemas/enrollment-verify.schema';
+import { EnrollmentsController } from './controllers/enrollments.controller';
+import { enrollmentChallengeSchema } from './schemas/enrollments.schema';
 import {
   ENROLLMENT_CHALLENGE_COOLDOWN_TTL_SECONDS,
   ENROLLMENT_CHALLENGE_HOURLY_LIMIT,
@@ -37,7 +37,7 @@ import {
   ENROLLMENT_VERIFY_MISSING_LIMIT,
   ENROLLMENT_VERIFY_MISSING_TTL_SECONDS,
   EnrollmentsService,
-} from './enrollments.service';
+} from './services/enrollments.service';
 
 const TEST_SECRET = 'bluebank-test-enrollment-challenge-secret-32chars';
 

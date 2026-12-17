@@ -32,7 +32,7 @@ import { RedisService } from '../../common/redis/redis.service';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../../common/result/api-result.types';
 import { AppConfigService } from '../../config/app-config.service';
 import { validateEnv, type Env } from '../../config/env.config';
-import { EnrollmentApprovalService } from '../enrollments/enrollment-approval.service';
+import { EnrollmentApprovalService } from '../enrollments/services/enrollment-approval.service';
 import { Enrollment } from '../enrollments/entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from '../enrollments/entities/enrollment.enums';
 import { Occupation } from '../enrollments/entities/occupation.entity';

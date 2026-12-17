@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { Enrollment } from './entities/enrollment.entity';
-import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
+import type { Enrollment } from '../entities/enrollment.entity';
+import { EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums';
 
 export const enrollmentStateResponseSchema = z
   .object({

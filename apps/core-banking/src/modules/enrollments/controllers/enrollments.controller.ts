@@ -12,52 +12,58 @@ import {
 } from '@nestjs/common';
 import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { Public } from '../auth/decorators/public.decorator';
-import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
-import { RateLimit } from '../../common/throttler/rate-limit.decorator';
-import { ApiEndpoint } from '../../docs/api-endpoint.decorator';
+import { Public } from '../../auth/decorators/public.decorator';
+import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
+import { RateLimit } from '../../../common/throttler/rate-limit.decorator';
+import { ApiEndpoint } from '../../../docs/api-endpoint.decorator';
 import {
   type EnrollmentStateResponseDto,
   enrollmentStateResponseSchema,
-} from './enrollment-state.schema';
-import { type EnrollmentVerifyDto, enrollmentVerifySchema } from './enrollment-verify.schema';
-import { type EnrollmentChallengeDto, enrollmentChallengeSchema } from './enrollments.schema';
-import { EnrollmentsService } from './enrollments.service';
+} from '../schemas/enrollment-state.schema';
+import {
+  type EnrollmentVerifyDto,
+  enrollmentVerifySchema,
+} from '../schemas/enrollment-verify.schema';
+import {
+  type EnrollmentChallengeDto,
+  enrollmentChallengeSchema,
+} from '../schemas/enrollments.schema';
+import { EnrollmentsService } from '../services/enrollments.service';
 import {
   type EnrollmentBirthDateDto,
   enrollmentBirthDateSchema,
-} from './schemas/enrollment-birth-date.schema';
+} from '../schemas/enrollment-birth-date.schema';
 import {
   type EnrollmentFullNameDto,
   enrollmentFullNameSchema,
-} from './schemas/enrollment-full-name.schema';
+} from '../schemas/enrollment-full-name.schema';
 import {
   type EnrollmentNationalCodeDto,
   enrollmentNationalCodeSchema,
-} from './schemas/enrollment-national-code.schema';
+} from '../schemas/enrollment-national-code.schema';
 import {
   type EnrollmentOccupationDto,
   type EnrollmentOccupationItemDto,
   enrollmentOccupationSchema,
   enrollmentOccupationsListResponseSchema,
-} from './schemas/enrollment-occupation.schema';
+} from '../schemas/enrollment-occupation.schema';
 import {
   type EnrollmentPasswordDto,
   enrollmentPasswordSchema,
-} from './schemas/enrollment-password.schema';
+} from '../schemas/enrollment-password.schema';
 import {
   type EnrollmentPublicIdParamDto,
   enrollmentPublicIdParamSchema,
   enrollmentPublicIdSchema,
-} from './schemas/enrollment-public-id.schema';
+} from '../schemas/enrollment-public-id.schema';
 import {
   type EnrollmentReferralCodeDto,
   enrollmentReferralCodeSchema,
-} from './schemas/enrollment-referral-code.schema';
+} from '../schemas/enrollment-referral-code.schema';
 import {
   type EnrollmentUsernameDto,
   enrollmentUsernameSchema,
-} from './schemas/enrollment-username.schema';
+} from '../schemas/enrollment-username.schema';
 
 @ApiTags('Enrollments')
 @Public()

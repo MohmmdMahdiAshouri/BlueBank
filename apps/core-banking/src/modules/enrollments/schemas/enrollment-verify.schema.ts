@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { iranianMobileSchema, otpCodeSchema } from '../../common/schemas/iranian-mobile.schema';
+import { iranianMobileSchema, otpCodeSchema } from '../../../common/schemas/iranian-mobile.schema';
 
 export const enrollmentOtpSchema = otpCodeSchema;
 

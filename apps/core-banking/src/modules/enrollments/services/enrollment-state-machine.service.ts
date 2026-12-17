@@ -1,13 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AppException } from '../../common/exceptions/app.exception';
-import { Enrollment } from './entities/enrollment.entity';
+import { AppException } from '../../../common/exceptions/app.exception';
+import { Enrollment } from '../entities/enrollment.entity';
 import {
   ENROLLMENT_STATUS_TRANSITIONS,
   ENROLLMENT_STEPS,
   EnrollmentStatus,
   EnrollmentStep,
   EXPIRABLE_STATUSES,
-} from './entities/enrollment.enums';
+} from '../entities/enrollment.enums';
 
 @Injectable()
 export class EnrollmentStateMachineService {
