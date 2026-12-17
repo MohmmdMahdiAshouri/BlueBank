@@ -3,7 +3,7 @@ import {
   DUMMY_ARGON2ID_HASH,
   hashArgon2id,
   verifyArgon2id,
-} from '../../common/crypto/argon2id.crypto';
+} from '../../../common/crypto/argon2id.crypto';
 
 export const ENROLLMENT_CHALLENGE_KEY_PREFIX = 'enrollments:challenge:';
 export const ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX = 'enrollments:challenge:cooldown:';

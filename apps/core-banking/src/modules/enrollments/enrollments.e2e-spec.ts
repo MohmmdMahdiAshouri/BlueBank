@@ -32,7 +32,7 @@ import type { ApiErrorResponse, ApiSuccessResponse } from '../../common/result/a
 import { AppConfigService } from '../../config/app-config.service';
 import { validateEnv, type Env } from '../../config/env.config';
 import { S3_CLIENT } from '../../common/storage/storage.constants';
-import type { EnrollmentStateResponseDto } from './enrollment-state.schema';
+import type { EnrollmentStateResponseDto } from './schemas/enrollment-state.schema';
 import { Enrollment } from './entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
 import {
@@ -42,7 +42,7 @@ import {
   buildEnrollmentVerifyHourlyKey,
   buildEnrollmentVerifyMissingKey,
   hashEnrollmentOtp,
-} from './enrollment-challenge.crypto';
+} from './crypto/enrollment-challenge.crypto';
 
 interface StoredRedisEntry {
   value: string;

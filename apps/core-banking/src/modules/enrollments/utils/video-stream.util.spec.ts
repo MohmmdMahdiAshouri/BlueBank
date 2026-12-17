@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { HttpStatus } from '@nestjs/common';
-import { AppException } from '../../common/exceptions/app.exception';
+import { AppException } from '../../../common/exceptions/app.exception';
 import { detectVideoHeader, prepareVideoStream } from './video-stream.util';
 
 function buildValidMp4Header(): Buffer {

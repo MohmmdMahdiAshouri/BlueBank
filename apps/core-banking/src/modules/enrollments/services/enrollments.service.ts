@@ -4,17 +4,20 @@ import { UniqueConstraintViolationException } from '@mikro-orm/core';
 import { EntityManager } from '@mikro-orm/postgresql';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { v7 as uuidv7 } from 'uuid';
-import { hashPassword } from '../../common/crypto/argon2id.crypto';
-import { AppException } from '../../common/exceptions/app.exception';
-import { RedisService } from '../../common/redis/redis.service';
-import { AppConfigService } from '../../config/app-config.service';
-import { StorageService } from '../../common/storage/services/storage.service';
+import { hashPassword } from '../../../common/crypto/argon2id.crypto';
+import { AppException } from '../../../common/exceptions/app.exception';
+import { RedisService } from '../../../common/redis/redis.service';
+import { AppConfigService } from '../../../config/app-config.service';
+import { StorageService } from '../../../common/storage/services/storage.service';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
-import { type EnrollmentStateResponseDto, toEnrollmentState } from './enrollment-state.schema';
-import { Enrollment } from './entities/enrollment.entity';
-import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
-import { Occupation } from './entities/occupation.entity';
-import type { EnrollmentOccupationItemDto } from './schemas/enrollment-occupation.schema';
+import {
+  type EnrollmentStateResponseDto,
+  toEnrollmentState,
+} from '../schemas/enrollment-state.schema';
+import { Enrollment } from '../entities/enrollment.entity';
+import { EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums';
+import { Occupation } from '../entities/occupation.entity';
+import type { EnrollmentOccupationItemDto } from '../schemas/enrollment-occupation.schema';
 import {
   buildEnrollmentChallengeCooldownKey,
   buildEnrollmentChallengeHourlyKey,
@@ -29,7 +32,7 @@ import {
   ENROLLMENT_VERIFY_MISSING_KEY_PREFIX,
   hashEnrollmentOtp,
   verifyEnrollmentOtp,
-} from './enrollment-challenge.crypto';
+} from '../crypto/enrollment-challenge.crypto';
 
 import {
   acquireChallengeQuota,
@@ -44,12 +47,12 @@ import {
   ENROLLMENT_VERIFY_MISSING_TTL_SECONDS,
   finalizeVerifyFailure,
   prepareVerifyAttempt,
-} from './enrollments.redis-scripts';
+} from '../enrollments.redis-scripts';
 import {
   createVideoTooLargeException,
   type PreparedVideoStream,
   prepareVideoStream,
-} from './video-stream.util';
+} from '../utils/video-stream.util';
 
 export interface MultipartVideoUploadRequest {
   isMultipart: () => boolean;

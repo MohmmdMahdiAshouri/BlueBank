@@ -1,12 +1,12 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { HttpStatus } from '@nestjs/common';
-import { AppException } from '../../common/exceptions/app.exception';
+import { AppException } from '../../../common/exceptions/app.exception';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
-import { toEnrollmentState } from './enrollment-state.schema';
-import { Enrollment } from './entities/enrollment.entity';
-import { ENROLLMENT_STEPS, EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums';
-import { Occupation } from './entities/occupation.entity';
+import { toEnrollmentState } from '../schemas/enrollment-state.schema';
+import { Enrollment } from '../entities/enrollment.entity';
+import { ENROLLMENT_STEPS, EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums';
+import { Occupation } from '../entities/occupation.entity';
 
 const NOW = new Date('2026-12-10T12:00:00.000Z');
 const BEFORE_NOW = new Date('2026-12-10T11:59:59.999Z');

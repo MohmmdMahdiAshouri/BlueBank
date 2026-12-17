@@ -1,12 +1,12 @@
 import { EntityManager } from '@mikro-orm/postgresql';
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AuthProvisioningService } from '../auth/services/auth-provisioning.service';
-import type { RequestClientMeta } from '../auth/services/auth-session.service';
-import { AppException } from '../../common/exceptions/app.exception';
-import type { User } from '../users/entities/user.entity';
-import type { AuthCredential } from '../auth/entities/auth-credential.entity';
+import { AuthProvisioningService } from '../../auth/services/auth-provisioning.service';
+import type { RequestClientMeta } from '../../auth/services/auth-session.service';
+import { AppException } from '../../../common/exceptions/app.exception';
+import type { User } from '../../users/entities/user.entity';
+import type { AuthCredential } from '../../auth/entities/auth-credential.entity';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service';
-import { Enrollment } from './entities/enrollment.entity';
+import { Enrollment } from '../entities/enrollment.entity';
 
 @Injectable()
 export class EnrollmentApprovalService {
