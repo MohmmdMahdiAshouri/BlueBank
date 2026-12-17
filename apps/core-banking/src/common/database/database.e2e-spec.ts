@@ -9,7 +9,7 @@ import { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../../app.module';
-import { Public } from '../../auth/decorators/public.decorator';
+import { Public } from '../../modules/auth/decorators/public.decorator';
 import { AppConfigService } from '../../config/app-config.service';
 import { validateEnv, type Env } from '../../config/env.config';
 import type { HealthResponse } from '../../health.controller';

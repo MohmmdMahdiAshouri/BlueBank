@@ -21,7 +21,7 @@ import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { z } from 'zod';
 import { AppModule } from './app.module';
-import { Public } from './auth/decorators/public.decorator';
+import { Public } from './modules/auth/decorators/public.decorator';
 import { AppException } from './common/exceptions/app.exception';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe';
 import { REDIS_CLIENT } from './common/redis/redis.constants';
@@ -31,7 +31,7 @@ import { ResultMessage } from './common/result/result.decorators';
 import { AppConfigService } from './config/app-config.service';
 import { validateEnv, type Env } from './config/env.config';
 import type { HealthResponse } from './health.controller';
-import { resolveRequestId } from './logging/request-id';
+import { resolveRequestId } from './common/logging/request-id';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 

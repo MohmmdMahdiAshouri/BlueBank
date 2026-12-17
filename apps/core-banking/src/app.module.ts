@@ -3,11 +3,11 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { minutes, seconds, ThrottlerModule } from '@nestjs/throttler';
 import type Redis from 'ioredis';
 import { LoggerModule } from 'nestjs-pino';
-import { AuthModule } from './auth/auth.module';
-import { CoolingOffGuard } from './auth/guards/cooling-off.guard';
-import { DpopAuthGuard } from './auth/guards/dpop-auth.guard';
-import { ScopesGuard } from './auth/guards/scopes.guard';
-import { StepUpGuard } from './auth/guards/step-up.guard';
+import { AuthModule } from './modules/auth/auth.module';
+import { CoolingOffGuard } from './modules/auth/guards/cooling-off.guard';
+import { DpopAuthGuard } from './modules/auth/guards/dpop-auth.guard';
+import { ScopesGuard } from './modules/auth/guards/scopes.guard';
+import { StepUpGuard } from './modules/auth/guards/step-up.guard';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { DatabaseModule } from './common/database/database.module';
 import { REDIS_CLIENT } from './common/redis/redis.constants';
@@ -17,10 +17,10 @@ import { AppThrottlerGuard } from './common/throttler/app-throttler.guard';
 import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
-import { EnrollmentsModule } from './enrollments/enrollments.module';
+import { EnrollmentsModule } from './modules/enrollments/enrollments.module';
 import { HealthController } from './health.controller';
-import { createPinoHttpOptions } from './logging/pino.config';
-import { UsersModule } from './users/users.module';
+import { createPinoHttpOptions } from './common/logging/pino.config';
+import { UsersModule } from './modules/users/users.module';
 
 @Module({
   imports: [
