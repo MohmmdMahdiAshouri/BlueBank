@@ -5,6 +5,7 @@ import {
   DocumentBuilder,
   SwaggerModule,
   type OpenAPIObject,
+  type ParameterObject,
   type SchemaObject,
 } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
@@ -30,6 +31,19 @@ class DocsProbeController {
     errors: [HttpStatus.NOT_FOUND],
   })
   ping(): void {}
+
+  @Get('items/:itemId')
+  @ApiEndpoint({
+    summary: 'Get item probe',
+    params: {
+      itemId: z.uuid().meta({ description: 'Item UUID identifier' }),
+    },
+    response: { status: HttpStatus.OK, schema: sampleResponseSchema },
+    errors: [HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND],
+  })
+  getItem(): { transactionId: string } {
+    return { transactionId: 'tx_123' };
+  }
 
   @Post('transfer')
   @ApiEndpoint({
@@ -86,6 +100,8 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     // Act
     const enriched: OpenAPIObject = enrichOpenApiDocument(rawDocument);
     const pingOp = enriched.paths['/probe-docs/ping']?.get;
+    const itemOp = enriched.paths['/probe-docs/items/{itemId}']?.get;
+    const itemParam = itemOp?.parameters?.[0] as ParameterObject | undefined;
     const transferOp = enriched.paths['/probe-docs/transfer']?.post;
     const apiErrorSchema = enriched.components?.schemas?.[
       OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE
@@ -125,6 +141,11 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     assert.equal(pingOp?.responses['400'], undefined);
     assert.ok(pingOp?.responses['404']);
     assert.ok(pingOp?.responses['500']);
+    assert.equal(itemParam?.name, 'itemId');
+    assert.equal(itemParam?.in, 'path');
+    assert.equal(itemParam?.required, true);
+    assert.equal(itemParam?.description, 'Item UUID identifier');
+    assert.ok(itemOp?.responses['400']);
 
     assert.equal(transferOp?.summary, 'Execute transfer');
     assert.equal(transferOp?.description, 'Transfers money between accounts.');

@@ -1,5 +1,5 @@
 import { applyDecorators, HttpStatus } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiBody, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import type { z } from 'zod';
 import { DEFAULT_SUCCESS_MESSAGE, ResultMessage } from '../common/result/result.decorators';
 import {
@@ -33,14 +33,26 @@ export interface ApiEndpointErrorOption {
   description?: string;
 }
 
+export interface ApiEndpointParamOption {
+  schema: z.ZodType;
+  description?: string;
+}
+
 export interface ApiEndpointOptions {
   summary: string;
   description?: string;
   deprecated?: boolean;
+  params?: Record<string, z.ZodType | ApiEndpointParamOption>;
   body?: z.ZodType;
   bodyDescription?: string;
   response?: ApiEndpointResponseOption;
   errors?: ReadonlyArray<number | ApiEndpointErrorOption>;
+}
+
+function isParamOptionObject(
+  value: z.ZodType | ApiEndpointParamOption,
+): value is ApiEndpointParamOption {
+  return 'schema' in value;
 }
 
 export function ApiEndpoint(options: ApiEndpointOptions): MethodDecorator {
@@ -51,6 +63,26 @@ export function ApiEndpoint(options: ApiEndpointOptions): MethodDecorator {
       ...(options.deprecated !== undefined ? { deprecated: options.deprecated } : {}),
     }),
   ];
+
+  for (const [name, paramOption] of Object.entries(options.params ?? {})) {
+    const schema = isParamOptionObject(paramOption) ? paramOption.schema : paramOption;
+    const jsonSchema = zodToOpenApiSchema(schema, 'input');
+    const description = isParamOptionObject(paramOption)
+      ? (paramOption.description ??
+        (typeof jsonSchema.description === 'string' ? jsonSchema.description : undefined))
+      : typeof jsonSchema.description === 'string'
+        ? jsonSchema.description
+        : undefined;
+
+    decorators.push(
+      ApiParam({
+        name,
+        required: true,
+        schema: jsonSchema,
+        ...(description !== undefined ? { description } : {}),
+      }),
+    );
+  }
 
   if (options.body) {
     decorators.push(

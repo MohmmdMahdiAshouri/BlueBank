@@ -35,6 +35,7 @@ import { validateEnv, type Env } from '../config/env.config';
 import { EnrollmentApprovalService } from '../enrollments/enrollment-approval.service';
 import { Enrollment } from '../enrollments/entities/enrollment.entity';
 import { EnrollmentStatus, EnrollmentStep } from '../enrollments/entities/enrollment.enums';
+import { Occupation } from '../enrollments/entities/occupation.entity';
 import { User } from '../users/entities/user.entity';
 import { SMS_PROVIDER_TOKEN } from './auth.constants';
 import { BlockDuringCoolingOff } from './decorators/block-during-cooling-off.decorator';
@@ -355,6 +356,7 @@ describe('AuthModule Security & Enrollment Integration (e2e)', () => {
 
     const em = app.get(EntityManager).fork();
     const passwordHash = await hashPassword(password, TEST_PASSWORD_PEPPER);
+    const engineerOccupation = await em.findOneOrFail(Occupation, { code: 'ENGINEER' });
 
     const enrollment = em.create(Enrollment, {
       phoneNumber,
@@ -364,7 +366,7 @@ describe('AuthModule Security & Enrollment Integration (e2e)', () => {
       birthDate: '1994-03-21',
       username,
       passwordHash,
-      occupation: 'مهندس',
+      occupation: engineerOccupation,
       videoKey: `videos/${suffix}.mp4`,
       status: EnrollmentStatus.PENDING_REVIEW,
       currentStep: EnrollmentStep.COMPLETED,

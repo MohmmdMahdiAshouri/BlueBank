@@ -188,7 +188,10 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     .setDescription('Core Banking HTTP API and interactive route testing with Scalar')
     .setVersion('1.0')
     .addTag('Health', 'Service health checks')
-    .addTag('Enrollments', 'Customer mobile enrollment and OTP challenge')
+    .addTag(
+      'Enrollments',
+      'Customer enrollment lifecycle, OTP challenge, and onboarding profile steps',
+    )
     .addTag('Auth', 'Customer authentication, DPoP tokens, JWKS, and session lifecycle')
     .addTag('Passkeys', 'WebAuthn biometric passkey registration and passwordless login')
     .addTag('Step-Up Authentication', 'Biometric Step-Up with Dynamic Linking')

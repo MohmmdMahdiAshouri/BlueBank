@@ -688,3 +688,52 @@
 - **افزوده شدن ۳ وابستگی جدید (`@fastify/cookie@^11.1.5`، `jose@^6.3.1`، `@simplewebauthn/server@^14.2.0`)**: نیازمند پایش سازگاری ESM با `require(esm)` در بیلد CommonJS SWC (مطابق ADR 0012) و بررسی مداوم CVEها.
 - **سربار مدیریت وضعیت در Redis**: ابطال آنی نشست‌ها (`revoked:sid`), ضدبازپخش DPoP (`dpop:jti`) و دوره Cooling-Off نیازمند دسترسی‌پذیری مداوم Redis هستند (سیاست Fail-Closed).
 - **به‌روزرسانی تست‌های E2E فعلی**: به دلیل سراسری شدن `DpopAuthGuard` و توسعه اسکیمای `env.config.ts`، کنترلرهای آزمایشی و Mockهای `AppConfigService` در فایل‌های تست موجود به‌روزرسانی شدند.
+
+---
+
+## ADR 0015: انتخاب Silo (جایگزین MinIO) و معماری ذخیره‌سازی استریمی سازگار با S3 برای ویدیوی احراز هویت (`StorageModule`)
+
+- **وضعیت**: پذیرفته‌شده (Accepted)
+- **تاریخ**: ۲۰۲۶-۱۲-۱۵
+- **ذینفعان**: تیم بک‌اند (`core-banking`)، زیرساخت و DevOps، امنیت و QA
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+در پیاده‌سازی گام نهایی ثبت‌نام (`VIDEO_VERIFICATION` ← `PENDING_REVIEW`)، سرویس `core-banking` نیازمند ذخیره‌سازی فایل‌های ویدیویی تا سقف ۲۰ مگابایت به ازای هر پرونده است:
+
+1. **پایان پشتیبانی از MinIO Community Edition**: نسخه متن‌باز MinIO در دسامبر ۲۰۲۵ وارد وضعیت نگهداری (Maintenance Mode) شد و مخزن آن در فوریه ۲۰۲۶ آرشیو گردید؛ در نتیجه هیچ به‌روزرسانی امنیتی دریافت نمی‌کند و ایمیج‌های `minio/minio` و `minio/mc` نیز از Docker Hub حذف شده‌اند.
+2. **نیاز به توسعه افقی و عدم وابستگی به دیسک محلی سرور**: ذخیره فایل روی فایل‌سیستم محلی نود اپلیکیشن مانع اجرای Stateless در چند نمونه و مقیاس‌پذیری افقی سرویس `core-banking` می‌شود.
+3. **ریسک مصرف حافظه و خطاهای میانه آپلود**: بافر کردن کامل فایل ۲۰ مگابایتی در حافظه (مثلاً در ۱۰۰ آپلود هم‌زمان معادل ۲ گیگابایت RAM) می‌تواند باعث `OOM` پروسه Node.js شود؛ همچنین در صورت عبور از سقف حجم، انقضای پرونده یا خطای هم‌زمانی، نباید آبجکت ناقص یا یتیم در فضای ذخیره‌سازی باقی بماند.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+تصمیم گرفته شد لایه ذخیره‌سازی اشیا بر پایه **Silo (`pgsty/silo`)** در محیط توسعه و **پروتکل استاندارد S3** در کد اپلیکیشن پیاده‌سازی شود:
+
+1. **استفاده از Silo به عنوان جایگزین Drop-in در [compose.yaml](compose.yaml)**:
+   - ایمیج `pgsty/silo:RELEASE.2026-12-07T07-00-00Z` (غیر-distroless دارای `curl` و `mcli`) به‌صورت بایندشده به `127.0.0.1` (`9000`/`9001`) با متغیرهای `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`، ولوم `silo_data:/data` و سرویس یک‌باراجرا `silo-init` (`mcli mb --ignore-existing`) راه‌اندازی شد. Silo فورک نگهداری‌شده توسط جامعه با حفظ مسیرهای `/minio/health/live` و قالب دیسک سازگار با MinIO است.
+2. **جداسازی کامل کد از محصول با API رسمی S3 ([storage.module.ts](apps/core-banking/src/storage/storage.module.ts) و [storage.service.ts](apps/core-banking/src/storage/services/storage.service.ts))**:
+   - تمام تنظیمات محیطی با نام‌گذاری پروتکل (`S3_ENDPOINT`، `S3_REGION`، `S3_ACCESS_KEY_ID`، `S3_SECRET_ACCESS_KEY`، `S3_BUCKET` و `S3_FORCE_PATH_STYLE`) در [env.config.ts](apps/core-banking/src/config/env.config.ts) و [turbo.json](turbo.json) تعریف شدند.
+   - `StorageService` فقط دو عملیات `upload(key, stream, contentType)` (مبتنی بر `Upload` از `@aws-sdk/lib-storage` برای ارسال قطعه‌بندی‌شده با مصرف حافظه محدود) و `delete(key)` را از طریق `@aws-sdk/client-s3` ارائه می‌دهد.
+3. **اعتبارسنجی استریمی Magic Bytes و پاک‌سازی Fail-Safe در `PUT /api/v1/enrollments/:publicId/video`**:
+   - با حفظ `BODY_LIMIT` یک‌مگابایتی برای JSON، پلاگین `@fastify/multipart` در [main.ts](apps/core-banking/src/main.ts) با سقف ۲۰ مگابایت، ۱ فایل و ۰ فیلد ثبت شد.
+   - پیش از خواندن بدنه، وضعیت مرحله بررسی می‌شود (`assertCanExecuteStep`)؛ سپس تنها بایت‌های ابتدایی استریم در [video-stream.util.ts](apps/core-banking/src/enrollments/video-stream.util.ts) برای تشخیص `ftyp` (MP4) یا هدر EBML با `DocType=webm` (WebM) خوانده شده و ادامه استریم مستقیماً به S3 ارسال می‌شود. در هر خطای حین یا پس از ارسال (`ENROLLMENT_EXPIRED`، `ENROLLMENT_CHANGED`، قطع کلاینت یا عبور از سقف ۲۰ مگابایت)، آپلود متوقف و آبجکت حذف می‌شود.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **قابل تعویض بودن کامل بدون تغییر کد**: مهاجرت از Silo محلی به AWS S3 یا هر سرویس S3-compatible دیگر در پروداکشن تنها با تغییر مقادیر متغیرهای محیطی `S3_*` انجام می‌شود.
+- **مصرف حافظه پایدار و کنترل‌شده**: حذف بافرینگ کامل فایل‌ها و توقف فوری استریم در سقف ۲۰ مگابایت بدون انتظار برای پایان بدنه HTTP.
+- **پایداری داده‌ها**: عدم باقی ماندن آبجکت اضافه در خطاهای دامنه (`ENROLLMENT_EXPIRED`، `ENROLLMENT_CHANGED`، `VIDEO_TOO_LARGE`).
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **ریسک فورک جامعه‌محور Silo**: Silo محصول یک وندور تجاری نیست؛ این ریسک با استفاده انحصاری از پروتکل استاندارد S3 در `@aws-sdk/client-s3` به‌طور کامل مهار شده است.
+- **افزوده شدن وابستگی‌های `@fastify/multipart`، `@aws-sdk/client-s3`، `@aws-sdk/lib-storage` و `uuid`**: نیازمند پایش دوره‌ای امنیتی.
+- **باقی ماندن آبجکت‌های یتیم ناشی از Crash سخت پروسه**: پاک‌سازی آبجکت‌های رهاشده در اثر سقوط ناگهانی سرور خارج از محدوده این فاز بوده و از طریق Lifecycle Policy باکت در زیرساخت مدیریت می‌شود.

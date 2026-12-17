@@ -194,6 +194,10 @@ const DEV_DEFAULT_AUTH_JWT_PRIVATE_KEY_PEM =
   '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEINs/ufj20BfKRJR62q8Xhw8Vpii9bCe2hqA0jWuxxmEo\n-----END PRIVATE KEY-----\n';
 const DEV_DEFAULT_AUTH_PASSWORD_PEPPER = 'bluebank-dev-password-pepper-change-me-32!';
 const DEV_DEFAULT_AUTH_OTP_SECRET = 'bluebank-dev-auth-otp-secret-change-me-32!!';
+const DEV_DEFAULT_S3_ENDPOINT = 'http://127.0.0.1:9000';
+const DEV_DEFAULT_S3_ACCESS_KEY_ID = 'bluebank';
+const DEV_DEFAULT_S3_SECRET_ACCESS_KEY = 'bluebank-silo-dev';
+const DEV_DEFAULT_S3_BUCKET = 'bluebank-enrollments';
 
 export type JwtSigningAlgorithm = 'EdDSA' | 'ES256';
 
@@ -372,6 +376,39 @@ function validateDatabaseUrl(value: string): string | undefined {
   return undefined;
 }
 
+function validateS3Endpoint(value: string): string | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return 'S3_ENDPOINT must be a valid http:// or https:// URL';
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'S3_ENDPOINT must use the http:// or https:// scheme';
+  }
+
+  if (!parsed.hostname) {
+    return 'S3_ENDPOINT must include a hostname';
+  }
+
+  return undefined;
+}
+
+const s3EndpointEnvSchema = optionalStringEnvSchema.superRefine((value, ctx) => {
+  if (value === undefined) {
+    return;
+  }
+
+  const errorMessage = validateS3Endpoint(value);
+  if (errorMessage) {
+    ctx.addIssue({
+      code: 'custom',
+      message: errorMessage,
+    });
+  }
+});
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'production']).default('development'),
@@ -417,6 +454,12 @@ export const envSchema = z
     AUTH_WEBAUTHN_RP_ORIGINS: webAuthnOriginsSchema,
     AUTH_STEP_UP_TOKEN_TTL_SECONDS: z.coerce.number().int().min(15).max(300).default(60),
     AUTH_COOLING_OFF_TTL_SECONDS: z.coerce.number().int().min(60).default(86_400),
+    S3_ENDPOINT: s3EndpointEnvSchema,
+    S3_REGION: z.string().trim().min(1).default('us-east-1'),
+    S3_ACCESS_KEY_ID: optionalStringEnvSchema,
+    S3_SECRET_ACCESS_KEY: optionalStringEnvSchema,
+    S3_BUCKET: optionalStringEnvSchema,
+    S3_FORCE_PATH_STYLE: optionalBooleanEnvSchema,
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production' && data.CORS_ORIGINS.length === 0) {
@@ -555,6 +598,30 @@ export const envSchema = z
         message: 'AUTH_WEBAUTHN_RP_ORIGINS must use https:// in production',
       });
     }
+
+    if (data.NODE_ENV === 'production' && data.S3_ACCESS_KEY_ID === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_ACCESS_KEY_ID'],
+        message: 'S3_ACCESS_KEY_ID is required in production',
+      });
+    }
+
+    if (data.NODE_ENV === 'production' && data.S3_SECRET_ACCESS_KEY === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_SECRET_ACCESS_KEY'],
+        message: 'S3_SECRET_ACCESS_KEY is required in production',
+      });
+    }
+
+    if (data.NODE_ENV === 'production' && data.S3_BUCKET === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_BUCKET'],
+        message: 'S3_BUCKET is required in production',
+      });
+    }
   })
   .transform((data) => {
     const verificationKeys = parseVerificationKeysJson(data.AUTH_JWT_VERIFICATION_KEYS_JSON).keys;
@@ -574,6 +641,12 @@ export const envSchema = z
       AUTH_OTP_SECRET: data.AUTH_OTP_SECRET ?? DEV_DEFAULT_AUTH_OTP_SECRET,
       AUTH_COOKIE_SECURE: data.AUTH_COOKIE_SECURE ?? data.NODE_ENV === 'production',
       AUTH_WEBAUTHN_RP_ORIGINS: data.AUTH_WEBAUTHN_RP_ORIGINS ?? [data.CLIENT_URL],
+      S3_ENDPOINT:
+        data.S3_ENDPOINT ?? (data.NODE_ENV === 'development' ? DEV_DEFAULT_S3_ENDPOINT : undefined),
+      S3_ACCESS_KEY_ID: data.S3_ACCESS_KEY_ID ?? DEV_DEFAULT_S3_ACCESS_KEY_ID,
+      S3_SECRET_ACCESS_KEY: data.S3_SECRET_ACCESS_KEY ?? DEV_DEFAULT_S3_SECRET_ACCESS_KEY,
+      S3_BUCKET: data.S3_BUCKET ?? DEV_DEFAULT_S3_BUCKET,
+      S3_FORCE_PATH_STYLE: data.S3_FORCE_PATH_STYLE ?? data.NODE_ENV === 'development',
     };
   });
 

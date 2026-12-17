@@ -12,6 +12,7 @@ import {
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { Logger, LoggerModule } from 'nestjs-pino';
+import pino from 'pino';
 import { validateEnv, type Env } from '../config/env.config';
 import { createPinoHttpOptions } from './pino.config';
 import { resolveRequestId } from './request-id';
@@ -207,5 +208,51 @@ describe('Pino logging configuration', () => {
     const fullLogText = JSON.stringify(records);
     assert.equal(fullLogText.includes('secret-jwt-token'), false);
     assert.equal(fullLogText.includes('secret-cookie-value'), false);
+  });
+
+  it('redacts plain password and newPassword fields across top-level, nested, and request body logs', () => {
+    // Arrange
+    const { stream, getRecords } = createMemoryLogStream();
+    const options = createPinoHttpOptions({ NODE_ENV: 'production', LOG_LEVEL: 'info' }, stream);
+    const logger = pino(
+      {
+        level: options.level,
+        redact: options.redact,
+      },
+      stream,
+    );
+
+    // Act
+    logger.info(
+      {
+        password: 'PlainPassword123',
+        newPassword: 'PlainNewPassword123',
+        body: { password: 'BodyPassword123', newPassword: 'BodyNewPassword123' },
+        req: { body: { password: 'ReqBodyPassword123', username: 'ali_rezaei' } },
+      },
+      'enrollment password probe',
+    );
+    const records = getRecords();
+    const fullLogText = JSON.stringify(records);
+
+    // Assert
+    assert.equal(records.length, 1);
+    assert.equal(records[0].password, '[REDACTED]');
+    assert.equal(records[0].newPassword, '[REDACTED]');
+    assert.equal((records[0].body as Record<string, unknown>).password, '[REDACTED]');
+    assert.equal((records[0].body as Record<string, unknown>).newPassword, '[REDACTED]');
+    assert.equal(
+      ((records[0].req as Record<string, unknown>).body as Record<string, unknown>).password,
+      '[REDACTED]',
+    );
+    assert.equal(
+      ((records[0].req as Record<string, unknown>).body as Record<string, unknown>).username,
+      'ali_rezaei',
+    );
+    assert.equal(fullLogText.includes('PlainPassword123'), false);
+    assert.equal(fullLogText.includes('PlainNewPassword123'), false);
+    assert.equal(fullLogText.includes('BodyPassword123'), false);
+    assert.equal(fullLogText.includes('BodyNewPassword123'), false);
+    assert.equal(fullLogText.includes('ReqBodyPassword123'), false);
   });
 });

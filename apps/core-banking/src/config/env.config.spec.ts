@@ -84,6 +84,12 @@ describe('env configuration', () => {
       AUTH_WEBAUTHN_RP_ORIGINS: ['http://localhost:3000'],
       AUTH_STEP_UP_TOKEN_TTL_SECONDS: 60,
       AUTH_COOLING_OFF_TTL_SECONDS: 86_400,
+      S3_ENDPOINT: 'http://127.0.0.1:9000',
+      S3_REGION: 'us-east-1',
+      S3_ACCESS_KEY_ID: 'bluebank',
+      S3_SECRET_ACCESS_KEY: 'bluebank-silo-dev',
+      S3_BUCKET: 'bluebank-enrollments',
+      S3_FORCE_PATH_STYLE: true,
     });
     assert.equal(parsed.REDIS_PASSWORD, undefined);
     assert.equal(typeof parsed.PORT, 'number');
@@ -125,6 +131,11 @@ describe('env configuration', () => {
       AUTH_OTP_SECRET: 'prod-auth-otp-secret-key-with-32-plus-chars',
       AUTH_WEBAUTHN_RP_ID: 'app.bluebank.local',
       AUTH_WEBAUTHN_RP_ORIGINS: 'https://app.bluebank.local',
+      S3_REGION: 'eu-central-1',
+      S3_ACCESS_KEY_ID: 'prod-s3-access-key',
+      S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
+      S3_BUCKET: 'bluebank-prod-enrollments',
+      S3_FORCE_PATH_STYLE: 'false',
     };
 
     // Act
@@ -171,6 +182,12 @@ describe('env configuration', () => {
       AUTH_WEBAUTHN_RP_ORIGINS: ['https://app.bluebank.local'],
       AUTH_STEP_UP_TOKEN_TTL_SECONDS: 60,
       AUTH_COOLING_OFF_TTL_SECONDS: 86_400,
+      S3_ENDPOINT: undefined,
+      S3_REGION: 'eu-central-1',
+      S3_ACCESS_KEY_ID: 'prod-s3-access-key',
+      S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
+      S3_BUCKET: 'bluebank-prod-enrollments',
+      S3_FORCE_PATH_STYLE: false,
     });
   });
 
@@ -191,6 +208,9 @@ describe('env configuration', () => {
       AUTH_JWT_PRIVATE_KEY_PEM: privateKey,
       AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
       AUTH_OTP_SECRET: 'prod-auth-otp-secret-key-with-32-plus-chars',
+      S3_ACCESS_KEY_ID: 'prod-s3-access-key',
+      S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
+      S3_BUCKET: 'bluebank-prod-enrollments',
       LOG_LEVEL: 'debug',
     };
     const invalidLogLevel = { LOG_LEVEL: 'verbose' };
@@ -711,5 +731,44 @@ describe('env configuration', () => {
     assert.match(caughtError.message, /- AUTH_OTP_SECRET:/);
     assert.match(caughtError.message, /- AUTH_COOKIE_SECURE:/);
     assert.match(caughtError.message, /- AUTH_WEBAUTHN_RP_ORIGINS:/);
+  });
+
+  it('requires S3 credentials and bucket in production and rejects invalid S3_ENDPOINT or S3_FORCE_PATH_STYLE', () => {
+    // Arrange
+    const missingProdS3Env = {
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://app.bluebank.local',
+      DATABASE_URL: 'postgresql://prod:secret@db.internal:5432/bluebank',
+      ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
+    };
+    const invalidS3FieldsEnv = {
+      S3_ENDPOINT: 'ftp://silo.local:9000',
+      S3_FORCE_PATH_STYLE: 'maybe',
+    };
+    let missingProdError: unknown;
+    let invalidFieldsError: unknown;
+
+    // Act
+    try {
+      validateEnv(missingProdS3Env);
+    } catch (error) {
+      missingProdError = error;
+    }
+
+    try {
+      validateEnv(invalidS3FieldsEnv);
+    } catch (error) {
+      invalidFieldsError = error;
+    }
+
+    // Assert
+    assert.ok(missingProdError instanceof Error);
+    assert.match(missingProdError.message, /- S3_ACCESS_KEY_ID:/);
+    assert.match(missingProdError.message, /- S3_SECRET_ACCESS_KEY:/);
+    assert.match(missingProdError.message, /- S3_BUCKET:/);
+
+    assert.ok(invalidFieldsError instanceof Error);
+    assert.match(invalidFieldsError.message, /- S3_ENDPOINT:/);
+    assert.match(invalidFieldsError.message, /- S3_FORCE_PATH_STYLE:/);
   });
 });
