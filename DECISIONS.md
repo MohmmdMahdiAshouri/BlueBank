@@ -737,3 +737,52 @@
 - **ریسک فورک جامعه‌محور Silo**: Silo محصول یک وندور تجاری نیست؛ این ریسک با استفاده انحصاری از پروتکل استاندارد S3 در `@aws-sdk/client-s3` به‌طور کامل مهار شده است.
 - **افزوده شدن وابستگی‌های `@fastify/multipart`، `@aws-sdk/client-s3`، `@aws-sdk/lib-storage` و `uuid`**: نیازمند پایش دوره‌ای امنیتی.
 - **باقی ماندن آبجکت‌های یتیم ناشی از Crash سخت پروسه**: پاک‌سازی آبجکت‌های رهاشده در اثر سقوط ناگهانی سرور خارج از محدوده این فاز بوده و از طریق Lifecycle Policy باکت در زیرساخت مدیریت می‌شود.
+
+
+---
+
+## ADR 0016: مقاوم‌سازی هم‌زمانی چالش OTP، پایداری انقضای تنبل و سخت‌گیری قرارداد ورودی/رسانه در `EnrollmentsModule`
+
+- **وضعیت (Status):** تأییدشده (Accepted)
+- **تاریخ:** 2026-12-23
+- **ذی‌نفعان (Stakeholders):** تیم Backend (`core-banking`)، تیم امنیت، تیم Frontend (`client`)
+
+### ۱. زمینه و صورت مسئله (Context & Problem Statement)
+
+در پی ممیزی ۸ دسته‌ای Edge-Case روی ماژول `enrollments`، سه دسته آسیب‌پذیری و ناهماهنگی رفتاری واقعی روی سرویس‌های PostgreSQL، Redis و Silo کشف شد:
+
+1. **شمارش تلاش‌های در حال پردازش به‌عنوان شکست قطعی و نبود جبران‌سازی Redis/DB:** در موتور مشترک OTP (`otp-challenge.redis-scripts.ts`)، افزودن درخواست‌های در حال بررسی Argon2id به `verifyHourlyKey` باعث می‌شد درخواست‌های هم‌زمان معتبر (یا رقابت ۴ کد غلط با ۱ کد درست) چالش فعال را پیش از پایان هش حذف و شماره کاربر را برای ۱ ساعت قفل کنند. همچنین مصرف OTP پیش از `flush` دیتابیس بدون بازگردانی باقیمانده TTL هنگام خطای موقت PostgreSQL، و عدم نگاشت خطای یکتایی `enrollments_phone_number_active_unique` باعث تجربه شکست غیرمنتظره (`500`) می‌شد.
+2. **نقص اعتبارسنجی استریم ویدیو و خطر Hang در آپلود multipart ناقص:** بررسی `ftyp` فقط با ۸ بایت باعث پذیرش فایل‌های جعلی (مانند `AAAAftyp`) می‌شد و نبود بررسی `fileStream.errored` / `fileStream.destroyed` در `prepareVideoStream` باعث قفل شدن همیشگی درخواست در آپلودهای multipart ناقص (شروع‌شده با هدر معتبر بدون boundary پایانی) می‌گردید. همچنین پاسخ `413` روی استریم chunked بدون `Connection: close` می‌توانست shutdown سرور را معطل نگه دارد.
+3. **ناهماهنگی‌های دامنه و قرارداد API فارسی:** رد شدن نام‌های معتبر فارسی دارای نیم‌فاصله (`\u200c`)، نبود سقف سنی در `birthDate`، عدم ماندگاری وضعیت `EXPIRED` در دیتابیس روی گام‌های متنی، پذیرش `Content-Type: text/plain` توسط parser پیش‌فرض Fastify (برگشت `400` به‌جای `415`) و انگلیسی بودن پیام‌های سطح بالای `GlobalExceptionFilter` و `FASTIFY_CLIENT_ERRORS`.
+
+*(موضوع اتصال مالکیت/نشست برای مسیرهای `/:publicId/*` جهت پوشش BOLA/IDOR عمداً از دامنه این ADR خارج بوده و در چارچوب `AuthModule` / ADR 0014 پیاده‌سازی خواهد شد.)*
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+1. **جداسازی کامل In-Flight Concurrency از شکست‌های قطعی OTP و بازیابی امن باقیمانده TTL:**
+   - افزودن کلید مجزای `verifyInflightKey` (`TTL = 30s`) در `otp-challenge.redis-scripts.ts` و `enrollment-challenge.crypto.ts` به‌طوری‌که سقف موازی ۵ درخواست برای مهار CPU/RAM DoS همچنان حفظ شود، اما تنها شکست‌های *تأییدشده* پس از Argon2id وارد `verifyHourlyKey` شده و حق حذف `challengeKey` داشته باشند.
+   - بازگرداندن `PTTL` باقیمانده از `CONSUME_OTP_CHALLENGE_LUA` و افزودن `RESTORE_OTP_CHALLENGE_LUA` (`SET ... PX <pttl> NX`) برای بازیابی امن OTP در خطاهای غیرمنتظره PostgreSQL (بدون بازنویسی چالش جدیدتر) و نگاشت `UniqueConstraintViolationException` روی `enrollments_phone_number_active_unique` به `409 ENROLLMENT_ALREADY_ACTIVE`.
+2. **سخت‌گیری هدر MP4 و پیشگیری از Hang در استریم ویدیو:**
+   - الزام به حداقل `16` بایت هدر ISO BMFF `ftyp`، کنترل بازه `boxSize` (`16..4096`) و لیست سفید `majorBrand` در `video-stream.util.ts`.
+   - بررسی فوری `fileStream.errored` و `fileStream.destroyed && !fileStream.readableEnded`، تخلیه بافر اولیه و اعمال `VIDEO_HEADER_SNIFF_TIMEOUT_MS = 10_000` (با `timer.unref()`).
+   - ارسال هدر `Connection: close` روی پاسخ `413 VIDEO_TOO_LARGE` در `EnrollmentsController.uploadVideo`.
+3. **یکسان‌سازی انقضای تنبل، ورودی‌های فارسی/KYC و پیام‌های خطای سطح بالا:**
+   - متمرکزسازی بررسی و ثبت انقضا در `assertCanExecuteStepOrExpire` برای تمام گام‌های نوشتنی (`applyTextStep`، `applyUniqueStep`، `setPassword`، `setOccupation` و `uploadVideo`).
+   - پشتیبانی از نیم‌فاصله معتبر (`\u200c`) با رد توالی‌های نامعتبر در `enrollment-full-name.schema.ts` و افزودن سقف سنی `120` سال در منطقه زمانی `Asia/Tehran` در `enrollment-birth-date.schema.ts`.
+   - حذف parser پیش‌فرض `text/plain` در `AppModule.onModuleInit` جهت بازگرداندن `415 UNSUPPORTED_MEDIA_TYPE` و فارسی‌سازی پیام‌های سطح بالای `GlobalExceptionFilter`، `http-exception.mapper.ts` و نمونه‌های OpenAPI مطابق سیاست `apps/core-banking/AGENTS.md`.
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- حذف race condition قفل‌شدن کاذب OTP زیر بار هم‌زمان.
+- مقاوم‌سازی مسیر `/verify` در برابر خطاهای گذرای دیتابیس بدون بازنویسی چالش جدیدتر.
+- بستن بردار DoS آپلود multipart ناقص و جعل ساده هدر MP4.
+- سازگاری کامل وضعیت `EXPIRED` در تمام اندپوینت‌ها و انطباق کامل پیام‌های خطا با سیاست فارسی‌سازی `core-banking`.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- استفاده از یک کلید Redis اضافه (`verifyInflightKey`) با `TTL = 30s` به ازای هر شماره در حال بررسی (حافظه ناچیز و خودپاک‌شونده در صورت crash).
+- احتمال رد شدن فایل‌های ویدیویی غیرمتعارف با `majorBrand` خارج از لیست سفید؛ در صورت نیاز مشتریان واقعی باید برندهای جدید آگاهانه اضافه شوند.
+- نیاز به به‌روزرسانی کلاینت/تست‌هایی که قبلاً متن انگلیسی `"Validation failed"`، `"Invalid JSON request body"` یا `"Server error occurred"` را چک می‌کردند (معیار اصلی کلاینت باید `error.code` باشد).
+- عدم تغییر رفتار BOLA/IDOR روی `/:publicId/*` تا زمان اتصال مجوزدهی در ماژول احراز هویت.

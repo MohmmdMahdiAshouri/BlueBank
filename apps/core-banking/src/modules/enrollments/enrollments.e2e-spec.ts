@@ -26,7 +26,6 @@ import { Test } from '@nestjs/testing';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../../app.module';
 import { verifyPassword } from '../../common/crypto/argon2id.crypto';
-import { Public } from '../auth/decorators/public.decorator';
 import { REDIS_CLIENT } from '../../common/redis/redis.constants';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../../common/result/api-result.types';
 import { AppConfigService } from '../../config/app-config.service';
@@ -178,7 +177,6 @@ async function cleanupSiloPrefix(
   }
 }
 
-@Public()
 @Controller('probe-enrollment-optimistic-lock')
 class OptimisticLockProbeController {
   constructor(
@@ -410,18 +408,20 @@ function createInMemoryRedisClient(options: InMemoryRedisOptions = {}) {
         return 'OK';
       }
 
-      if (numKeys === 3 && script.includes('MISSING_LOCKED')) {
+      if (numKeys === 4 && script.includes('MISSING_LOCKED')) {
         if (options.failOnGet) {
           throw options.failOnGet;
         }
         const challengeKey = String(args[0]);
         const verifyHourlyKey = String(args[1]);
         const verifyMissingKey = String(args[2]);
-        const verifyHourlyLimit = Number(args[3]);
-        const verifyHourlyTtlSeconds = Number(args[4]);
-        const verifyMissingLimit = Number(args[5]);
-        const verifyMissingTtlSeconds = Number(args[6]);
-        const attemptMember = String(args[7]);
+        const verifyInflightKey = String(args[3]);
+        const verifyHourlyLimit = Number(args[4]);
+        const verifyHourlyTtlSeconds = Number(args[5]);
+        const verifyMissingLimit = Number(args[6]);
+        const verifyMissingTtlSeconds = Number(args[7]);
+        const verifyInflightTtlSeconds = Number(args[8]);
+        const attemptMember = String(args[9]);
 
         const nowUs = Date.now() * 1000;
         const verifyMap = pruneAndGetZset(verifyHourlyKey, verifyHourlyTtlSeconds, nowUs);
@@ -443,46 +443,56 @@ function createInMemoryRedisClient(options: InMemoryRedisOptions = {}) {
           return ['MISSING', ''];
         }
 
-        verifyMap.set(attemptMember, nowUs);
-        persistZsetCount(verifyHourlyKey, verifyMap, verifyHourlyTtlSeconds);
+        const inflightMap = pruneAndGetZset(verifyInflightKey, verifyInflightTtlSeconds, nowUs);
+        if (verifyMap.size + inflightMap.size >= verifyHourlyLimit) {
+          persistZsetCount(verifyInflightKey, inflightMap, verifyInflightTtlSeconds);
+          return ['LOCKED', ''];
+        }
+
+        inflightMap.set(attemptMember, nowUs);
+        persistZsetCount(verifyInflightKey, inflightMap, verifyInflightTtlSeconds);
         return ['OK', storedEntry.value];
       }
 
-      if (numKeys === 3 && script.includes('ZREM')) {
+      if (numKeys === 4 && script.includes('ZREM')) {
         if (options.failOnUnlink) {
           throw options.failOnUnlink;
         }
         const challengeKey = String(args[0]);
-        const verifyHourlyKey = String(args[1]);
         const verifyMissingKey = String(args[2]);
-        const expectedValue = String(args[3]);
-        const attemptMember = String(args[4]);
+        const verifyInflightKey = String(args[3]);
+        const expectedValue = String(args[4]);
+        const attemptMember = String(args[5]);
 
-        zremFromZset(verifyHourlyKey, attemptMember);
-        if (store.get(challengeKey)?.value === expectedValue) {
+        zremFromZset(verifyInflightKey, attemptMember);
+        const existing = store.get(challengeKey);
+        if (existing?.value === expectedValue) {
+          const pttlMs = existing.ttlSeconds ? existing.ttlSeconds * 1000 : 120_000;
           store.delete(challengeKey);
           zsetStore.delete(verifyMissingKey);
           store.delete(verifyMissingKey);
-          return 1;
+          return pttlMs;
         }
         return 0;
       }
 
-      if (numKeys === 2 && script.includes('ZREMRANGEBYSCORE')) {
+      if (numKeys === 3 && script.includes('ZREMRANGEBYSCORE')) {
         if (options.failOnUnlink) {
           throw options.failOnUnlink;
         }
         const challengeKey = String(args[0]);
         const verifyHourlyKey = String(args[1]);
-        const expectedValue = String(args[2]);
-        const verifyHourlyLimit = Number(args[3]);
-        const verifyHourlyTtlSeconds = Number(args[4]);
+        const verifyInflightKey = String(args[2]);
+        const expectedValue = String(args[3]);
+        const verifyHourlyLimit = Number(args[4]);
+        const verifyHourlyTtlSeconds = Number(args[5]);
+        const attemptMember = String(args[6]);
 
+        zremFromZset(verifyInflightKey, attemptMember);
         const nowUs = Date.now() * 1000;
         const verifyMap = pruneAndGetZset(verifyHourlyKey, verifyHourlyTtlSeconds, nowUs);
-        if (verifyMap.size > 0) {
-          persistZsetCount(verifyHourlyKey, verifyMap, verifyHourlyTtlSeconds);
-        }
+        verifyMap.set(attemptMember, nowUs);
+        persistZsetCount(verifyHourlyKey, verifyMap, verifyHourlyTtlSeconds);
         if (
           verifyMap.size >= verifyHourlyLimit &&
           store.get(challengeKey)?.value === expectedValue
@@ -490,6 +500,20 @@ function createInMemoryRedisClient(options: InMemoryRedisOptions = {}) {
           store.delete(challengeKey);
         }
         return verifyMap.size;
+      }
+
+      if (numKeys === 1 && script.includes("'NX'")) {
+        const challengeKey = String(args[0]);
+        const expectedValue = String(args[1]);
+        const ttlMs = Number(args[2]);
+        if (ttlMs <= 0 || store.has(challengeKey)) {
+          return 0;
+        }
+        store.set(challengeKey, {
+          value: expectedValue,
+          ttlSeconds: Math.max(1, Math.ceil(ttlMs / 1000)),
+        });
+        return 1;
       }
 
       if (options.failOnUnlink) {
@@ -671,7 +695,7 @@ describe('Enrollments API (e2e)', () => {
     const body = response.json<ApiErrorResponse>();
     assert.equal(body.success, false);
     assert.equal(body.statusCode, 400);
-    assert.equal(body.message, 'Validation failed');
+    assert.equal(body.message, 'اطلاعات ارسالی نامعتبر است');
     assert.equal(body.data, null);
     assert.equal(body.error.code, 'VALIDATION_FAILED');
     assert.equal(body.path, '/api/v1/enrollments/challenge');
@@ -808,7 +832,7 @@ describe('Enrollments API (e2e)', () => {
       const body = res.json<ApiErrorResponse>();
       assert.equal(body.success, false);
       assert.equal(body.statusCode, 500);
-      assert.equal(body.message, 'Server error occurred');
+      assert.equal(body.message, 'خطای داخلی سرور رخ داده است');
       assert.equal(body.data, null);
       assert.equal(body.error.code, 'INTERNAL_ERROR');
       assert.equal('details' in body.error, false);
@@ -977,7 +1001,7 @@ describe('Enrollments API (e2e)', () => {
     const body = response.json<ApiErrorResponse>();
     assert.equal(body.success, false);
     assert.equal(body.statusCode, 400);
-    assert.equal(body.message, 'Validation failed');
+    assert.equal(body.message, 'اطلاعات ارسالی نامعتبر است');
     assert.equal(body.error.code, 'VALIDATION_FAILED');
     assert.equal(body.path, '/api/v1/enrollments/verify');
     const details = body.error.details as Array<{ path: string; message: string }>;
@@ -1065,7 +1089,7 @@ describe('Enrollments API (e2e)', () => {
       const body = res.json<ApiErrorResponse>();
       assert.equal(body.success, false);
       assert.equal(body.statusCode, 500);
-      assert.equal(body.message, 'Server error occurred');
+      assert.equal(body.message, 'خطای داخلی سرور رخ داده است');
       assert.equal(body.data, null);
       assert.equal(body.error.code, 'INTERNAL_ERROR');
       assert.equal('details' in body.error, false);
@@ -1503,11 +1527,11 @@ describe('Enrollments API (e2e)', () => {
     const dbFailBody = dbFailVerifyRes.json<ApiErrorResponse>();
     assert.equal(dbFailBody.success, false);
     assert.equal(dbFailBody.statusCode, 500);
-    assert.equal(dbFailBody.message, 'Server error occurred');
+    assert.equal(dbFailBody.message, 'خطای داخلی سرور رخ داده است');
     assert.equal(dbFailBody.error.code, 'INTERNAL_ERROR');
     assert.equal(dbFailVerifyRes.body.includes('db-internal'), false);
     assert.equal(dbFailVerifyRes.body.includes('secret'), false);
-    assert.equal(dbFailStore.has(key), false);
+    assert.equal(dbFailStore.has(key), true);
   });
 
   it('POST /api/v1/enrollments/verify expires stale IN_PROGRESS enrollment, preserves data, allows reusing nationalCode/username, and keeps PENDING_REVIEW active', async () => {

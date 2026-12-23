@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 const GREGORIAN_DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MINIMUM_ENROLLMENT_AGE = 18;
+const MAXIMUM_ENROLLMENT_AGE = 120;
 
 export interface CalendarDateParts {
   year: number;
@@ -100,16 +101,25 @@ export function createEnrollmentBirthDateSchema(nowProvider: () => Date = () => 
           return;
         }
 
-        if (computeCompletedYears(birthParts, todayTehran) < MINIMUM_ENROLLMENT_AGE) {
+        const completedYears = computeCompletedYears(birthParts, todayTehran);
+        if (completedYears < MINIMUM_ENROLLMENT_AGE) {
           ctx.addIssue({
             code: 'custom',
             message: 'حداقل سن مجاز برای ثبت‌نام ۱۸ سال تمام است',
+          });
+          return;
+        }
+
+        if (completedYears > MAXIMUM_ENROLLMENT_AGE) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'تاریخ تولد وارد شده معتبر نیست',
           });
         }
       })
       .meta({
         description:
-          'Gregorian birth date (YYYY-MM-DD), not in the future, age >= 18 in Asia/Tehran',
+          'Gregorian birth date (YYYY-MM-DD), not in the future, age 18-120 in Asia/Tehran',
         example: '1998-05-14',
       }),
   });

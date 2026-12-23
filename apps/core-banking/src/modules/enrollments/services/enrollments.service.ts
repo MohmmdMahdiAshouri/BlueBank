@@ -23,12 +23,14 @@ import {
   buildEnrollmentChallengeHourlyKey,
   buildEnrollmentChallengeKey,
   buildEnrollmentVerifyHourlyKey,
+  buildEnrollmentVerifyInflightKey,
   buildEnrollmentVerifyMissingKey,
   DUMMY_ENROLLMENT_OTP_HASH,
   ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX,
   ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX,
   ENROLLMENT_CHALLENGE_KEY_PREFIX,
   ENROLLMENT_VERIFY_HOURLY_KEY_PREFIX,
+  ENROLLMENT_VERIFY_INFLIGHT_KEY_PREFIX,
   ENROLLMENT_VERIFY_MISSING_KEY_PREFIX,
   hashEnrollmentOtp,
   verifyEnrollmentOtp,
@@ -43,10 +45,12 @@ import {
   ENROLLMENT_CHALLENGE_TTL_SECONDS,
   ENROLLMENT_VERIFY_HOURLY_LIMIT,
   ENROLLMENT_VERIFY_HOURLY_TTL_SECONDS,
+  ENROLLMENT_VERIFY_INFLIGHT_TTL_SECONDS,
   ENROLLMENT_VERIFY_MISSING_LIMIT,
   ENROLLMENT_VERIFY_MISSING_TTL_SECONDS,
   finalizeVerifyFailure,
   prepareVerifyAttempt,
+  restoreEnrollmentChallenge,
 } from '../enrollments.redis-scripts';
 import {
   createVideoTooLargeException,
@@ -73,6 +77,8 @@ export {
   ENROLLMENT_VERIFY_HOURLY_KEY_PREFIX,
   ENROLLMENT_VERIFY_HOURLY_LIMIT,
   ENROLLMENT_VERIFY_HOURLY_TTL_SECONDS,
+  ENROLLMENT_VERIFY_INFLIGHT_KEY_PREFIX,
+  ENROLLMENT_VERIFY_INFLIGHT_TTL_SECONDS,
   ENROLLMENT_VERIFY_MISSING_KEY_PREFIX,
   ENROLLMENT_VERIFY_MISSING_LIMIT,
   ENROLLMENT_VERIFY_MISSING_TTL_SECONDS,
@@ -158,11 +164,12 @@ export class EnrollmentsService {
     const key = buildEnrollmentChallengeKey(phoneNumber, secret);
     const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, secret);
     const verifyMissingKey = buildEnrollmentVerifyMissingKey(phoneNumber, secret);
+    const verifyInflightKey = buildEnrollmentVerifyInflightKey(phoneNumber, secret);
     const attemptMember = randomUUID();
 
     const [prepareStatus, storedHash] = await prepareVerifyAttempt(
       this.redisService,
-      { challengeKey: key, verifyHourlyKey, verifyMissingKey },
+      { challengeKey: key, verifyHourlyKey, verifyMissingKey, verifyInflightKey },
       attemptMember,
     );
 
@@ -180,7 +187,7 @@ export class EnrollmentsService {
     try {
       isOtpValid = await verifyEnrollmentOtp(otp, candidateHash, key, secret);
     } catch (error) {
-      const targetKey = prepareStatus === 'OK' ? verifyHourlyKey : verifyMissingKey;
+      const targetKey = prepareStatus === 'OK' ? verifyInflightKey : verifyMissingKey;
       try {
         await this.redisService.zrem(targetKey, attemptMember);
       } catch (cleanupError) {
@@ -202,8 +209,9 @@ export class EnrollmentsService {
     if (!isOtpValid) {
       await finalizeVerifyFailure(
         this.redisService,
-        { challengeKey: key, verifyHourlyKey },
+        { challengeKey: key, verifyHourlyKey, verifyInflightKey },
         storedHash,
+        attemptMember,
       );
 
       throw new AppException(
@@ -213,14 +221,16 @@ export class EnrollmentsService {
       );
     }
 
-    const consumed = await consumeEnrollmentChallenge(
-      this.redisService,
-      { challengeKey: key, verifyHourlyKey, verifyMissingKey },
-      storedHash,
-      attemptMember,
+    const remainingTtlMs = Number(
+      await consumeEnrollmentChallenge(
+        this.redisService,
+        { challengeKey: key, verifyHourlyKey, verifyMissingKey, verifyInflightKey },
+        storedHash,
+        attemptMember,
+      ),
     );
 
-    if (Number(consumed) !== 1) {
+    if (remainingTtlMs <= 0) {
       throw new AppException(
         'INVALID_OR_EXPIRED_OTP',
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -228,24 +238,40 @@ export class EnrollmentsService {
       );
     }
 
-    const now = new Date();
-    const existing = await this.em.findOne(Enrollment, {
-      phoneNumber,
-      status: { $ne: EnrollmentStatus.EXPIRED },
-    });
+    try {
+      const now = new Date();
+      const existing = await this.em.findOne(Enrollment, {
+        phoneNumber,
+        status: { $ne: EnrollmentStatus.EXPIRED },
+      });
 
-    if (existing && !this.stateMachine.expireIfDue(existing, now)) {
-      return toEnrollmentState(existing);
-    }
+      if (existing && !this.stateMachine.expireIfDue(existing, now)) {
+        return toEnrollmentState(existing);
+      }
 
-    if (existing) {
+      if (existing) {
+        await this.em.flush();
+      }
+
+      const created = this.em.create(Enrollment, { phoneNumber });
       await this.em.flush();
+
+      return toEnrollmentState(created);
+    } catch (error) {
+      if (
+        error instanceof UniqueConstraintViolationException &&
+        this.extractUniqueConstraintName(error) === 'enrollments_phone_number_active_unique'
+      ) {
+        throw new AppException(
+          'ENROLLMENT_ALREADY_ACTIVE',
+          HttpStatus.CONFLICT,
+          'یک پرونده ثبت‌نام فعال برای این شماره موبایل وجود دارد؛ لطفاً دوباره تلاش کنید',
+        );
+      }
+
+      await this.safeRestoreChallenge(key, storedHash, remainingTtlMs);
+      throw error;
     }
-
-    const created = this.em.create(Enrollment, { phoneNumber });
-    await this.em.flush();
-
-    return toEnrollmentState(created);
   }
 
   async getEnrollmentState(publicId: string): Promise<EnrollmentStateResponseDto> {
@@ -304,7 +330,7 @@ export class EnrollmentsService {
   async setPassword(publicId: string, password: string): Promise<EnrollmentStateResponseDto> {
     const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
     const now = new Date();
-    this.stateMachine.assertCanExecuteStep(enrollment, EnrollmentStep.PASSWORD, now);
+    await this.assertCanExecuteStepOrExpire(enrollment, EnrollmentStep.PASSWORD, now);
 
     const pepper = this.appConfigService.get('AUTH_PASSWORD_PEPPER');
     const passwordHash = await hashPassword(password, pepper);
@@ -337,7 +363,7 @@ export class EnrollmentsService {
   ): Promise<EnrollmentStateResponseDto> {
     const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
     const now = new Date();
-    this.stateMachine.assertCanExecuteStep(enrollment, EnrollmentStep.OCCUPATION, now);
+    await this.assertCanExecuteStepOrExpire(enrollment, EnrollmentStep.OCCUPATION, now);
 
     const occupation = await this.em.findOne(Occupation, {
       code: occupationCode,
@@ -366,7 +392,7 @@ export class EnrollmentsService {
   ): Promise<EnrollmentStateResponseDto> {
     const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
     const nowBeforeUpload = new Date();
-    this.stateMachine.assertCanExecuteStep(
+    await this.assertCanExecuteStepOrExpire(
       enrollment,
       EnrollmentStep.VIDEO_VERIFICATION,
       nowBeforeUpload,
@@ -541,6 +567,48 @@ export class EnrollmentsService {
     return enrollment;
   }
 
+  private async safeRestoreChallenge(
+    challengeKey: string,
+    storedHash: string,
+    remainingTtlMs: number,
+  ): Promise<void> {
+    if (remainingTtlMs <= 0) {
+      return;
+    }
+
+    try {
+      await restoreEnrollmentChallenge(
+        this.redisService,
+        { challengeKey },
+        storedHash,
+        remainingTtlMs,
+      );
+    } catch (restoreError) {
+      this.logger.warn(
+        `Failed to restore consumed enrollment OTP challenge after database error: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
+      );
+    }
+  }
+
+  private async assertCanExecuteStepOrExpire(
+    enrollment: Enrollment,
+    step: EnrollmentStep,
+    now: Date,
+  ): Promise<void> {
+    try {
+      this.stateMachine.assertCanExecuteStep(enrollment, step, now);
+    } catch (error) {
+      if (
+        error instanceof AppException &&
+        error.code === 'ENROLLMENT_EXPIRED' &&
+        this.stateMachine.expireIfDue(enrollment, now)
+      ) {
+        await this.em.flush();
+      }
+      throw error;
+    }
+  }
+
   private async applyTextStep(
     publicId: string,
     step: EnrollmentStep,
@@ -549,6 +617,7 @@ export class EnrollmentsService {
     const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
     const now = new Date();
 
+    await this.assertCanExecuteStepOrExpire(enrollment, step, now);
     this.stateMachine.executeStep(enrollment, step, now, () => {
       apply(enrollment);
     });
@@ -565,7 +634,7 @@ export class EnrollmentsService {
   ): Promise<EnrollmentStateResponseDto> {
     const enrollment = await this.findEnrollmentByPublicIdOrFail(publicId);
     const now = new Date();
-    this.stateMachine.assertCanExecuteStep(enrollment, step, now);
+    await this.assertCanExecuteStepOrExpire(enrollment, step, now);
 
     const conflicting = await this.em.findOne(Enrollment, {
       [field]: value,
@@ -612,12 +681,18 @@ export class EnrollmentsService {
     );
   }
 
-  private mapUniqueConstraintError(error: UniqueConstraintViolationException): never {
+  private extractUniqueConstraintName(
+    error: UniqueConstraintViolationException,
+  ): string | undefined {
     const pgError = error as UniqueConstraintViolationException & {
       constraint?: string;
       cause?: { constraint?: string };
     };
-    const constraint = pgError.constraint ?? pgError.cause?.constraint;
+    return pgError.constraint ?? pgError.cause?.constraint;
+  }
+
+  private mapUniqueConstraintError(error: UniqueConstraintViolationException): never {
+    const constraint = this.extractUniqueConstraintName(error);
 
     if (constraint === 'enrollments_national_code_active_unique') {
       this.throwTakenException('nationalCode');
