@@ -45,27 +45,27 @@ const FASTIFY_CLIENT_ERRORS: Record<string, MappedClientHttpError> = {
   FST_ERR_CTP_INVALID_JSON_BODY: {
     statusCode: HttpStatus.BAD_REQUEST,
     code: 'BAD_REQUEST',
-    message: 'Invalid JSON request body',
+    message: 'ساختار JSON بدنه درخواست نامعتبر است',
   },
   FST_ERR_CTP_EMPTY_JSON_BODY: {
     statusCode: HttpStatus.BAD_REQUEST,
     code: 'BAD_REQUEST',
-    message: 'Request body cannot be empty',
+    message: 'بدنه درخواست نمی‌تواند خالی باشد',
   },
   FST_ERR_CTP_INVALID_CONTENT_LENGTH: {
     statusCode: HttpStatus.BAD_REQUEST,
     code: 'BAD_REQUEST',
-    message: 'Invalid Content-Length header',
+    message: 'هدر Content-Length نامعتبر است',
   },
   FST_ERR_CTP_BODY_TOO_LARGE: {
     statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
     code: 'PAYLOAD_TOO_LARGE',
-    message: 'Request body exceeds the maximum allowed size',
+    message: 'حجم بدنه درخواست بیشتر از حد مجاز است',
   },
   FST_ERR_CTP_INVALID_MEDIA_TYPE: {
     statusCode: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
     code: 'UNSUPPORTED_MEDIA_TYPE',
-    message: 'Unsupported media type',
+    message: 'نوع محتوای درخواست پشتیبانی نمی‌شود',
   },
 };
 

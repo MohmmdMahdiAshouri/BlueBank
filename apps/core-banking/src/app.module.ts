@@ -1,13 +1,8 @@
-import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { Module, type OnModuleInit } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, HttpAdapterHost } from '@nestjs/core';
 import { minutes, seconds, ThrottlerModule } from '@nestjs/throttler';
 import type Redis from 'ioredis';
 import { LoggerModule } from 'nestjs-pino';
-import { AuthModule } from './modules/auth/auth.module';
-import { CoolingOffGuard } from './modules/auth/guards/cooling-off.guard';
-import { DpopAuthGuard } from './modules/auth/guards/dpop-auth.guard';
-import { ScopesGuard } from './modules/auth/guards/scopes.guard';
-import { StepUpGuard } from './modules/auth/guards/step-up.guard';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { DatabaseModule } from './common/database/database.module';
 import { REDIS_CLIENT } from './common/redis/redis.constants';
@@ -20,7 +15,6 @@ import { AppConfigService } from './config/app-config.service';
 import { EnrollmentsModule } from './modules/enrollments/enrollments.module';
 import { HealthController } from './health.controller';
 import { createPinoHttpOptions } from './common/logging/pino.config';
-import { UsersModule } from './modules/users/users.module';
 
 @Module({
   imports: [
@@ -56,8 +50,6 @@ import { UsersModule } from './modules/users/users.module';
         storage: new RedisThrottlerStorage(redisClient),
       }),
     }),
-    UsersModule,
-    AuthModule,
     EnrollmentsModule,
   ],
   controllers: [HealthController],
@@ -74,22 +66,30 @@ import { UsersModule } from './modules/users/users.module';
       provide: APP_GUARD,
       useClass: AppThrottlerGuard,
     },
-    {
-      provide: APP_GUARD,
-      useClass: DpopAuthGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: CoolingOffGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: StepUpGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: ScopesGuard,
-    },
   ],
 })
-export class AppModule {}
+export class AppModule implements OnModuleInit {
+  constructor(private readonly httpAdapterHost: HttpAdapterHost) {}
+
+  onModuleInit(): void {
+    const adapter = this.httpAdapterHost?.httpAdapter;
+    const fastify = adapter?.getInstance?.() as
+      | {
+          hasContentTypeParser?: (contentType: string) => boolean;
+          removeContentTypeParser?: (contentType: string | string[]) => void;
+        }
+      | undefined;
+
+    if (
+      !fastify ||
+      typeof fastify.hasContentTypeParser !== 'function' ||
+      typeof fastify.removeContentTypeParser !== 'function'
+    ) {
+      return;
+    }
+
+    if (fastify.hasContentTypeParser('text/plain')) {
+      fastify.removeContentTypeParser('text/plain');
+    }
+  }
+}

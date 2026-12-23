@@ -155,12 +155,12 @@ export function enrichOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
     [OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]: createApiErrorOpenApiSchema({
       statusCode: 500,
       code: 'INTERNAL_ERROR',
-      message: 'Server error occurred',
+      message: 'خطای داخلی سرور رخ داده است',
     }),
     [OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE]: createApiErrorOpenApiSchema({
       statusCode: 400,
       code: 'VALIDATION_FAILED',
-      message: 'Validation failed',
+      message: 'اطلاعات ارسالی نامعتبر است',
       detailsSchema: {
         type: 'array',
         items: zodToOpenApiSchema(validationErrorDetailSchema, 'output'),
@@ -191,37 +191,6 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     .addTag(
       'Enrollments',
       'Customer enrollment lifecycle, OTP challenge, and onboarding profile steps',
-    )
-    .addTag('Auth', 'Customer authentication, DPoP tokens, JWKS, and session lifecycle')
-    .addTag('Passkeys', 'WebAuthn biometric passkey registration and passwordless login')
-    .addTag('Step-Up Authentication', 'Biometric Step-Up with Dynamic Linking')
-    .addTag('Account Recovery', 'Phone-based username and password recovery')
-    .addBearerAuth(
-      {
-        type: 'http',
-        scheme: 'DPoP',
-        bearerFormat: 'JWT',
-        description: 'DPoP-bound Access Token (`Authorization: DPoP <access_token>`)',
-      },
-      'DPoPAuth',
-    )
-    .addApiKey(
-      {
-        type: 'apiKey',
-        in: 'header',
-        name: 'DPoP',
-        description: 'RFC 9449 DPoP proof JWT',
-      },
-      'DPoPProof',
-    )
-    .addApiKey(
-      {
-        type: 'apiKey',
-        in: 'header',
-        name: 'X-Step-Up-Token',
-        description: 'Single-use Step-Up verification token bound to action and payload',
-      },
-      'StepUpToken',
     )
     .build();
 

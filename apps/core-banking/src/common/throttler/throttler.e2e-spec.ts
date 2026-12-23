@@ -15,7 +15,6 @@ import { ThrottlerStorage, seconds } from '@nestjs/throttler';
 import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../../app.module';
-import { Public } from '../../modules/auth/decorators/public.decorator';
 import { AppConfigService } from '../../config/app-config.service';
 import { validateEnv, type Env } from '../../config/env.config';
 import { resolveRequestId } from '../logging/request-id';
@@ -25,7 +24,6 @@ import type { ApiErrorResponse, ApiSuccessResponse } from '../result/api-result.
 import { RateLimit } from './rate-limit.decorator';
 import { RedisThrottlerStorage } from './redis-throttler.storage';
 
-@Public()
 @Controller('probe-throttle')
 class ThrottleProbeController {
   @Get()
@@ -40,7 +38,6 @@ class ThrottleProbeController {
   }
 }
 
-@Public()
 @Controller('probe-throttle-secondary')
 class SecondaryThrottleProbeController {
   @Get()
@@ -49,7 +46,6 @@ class SecondaryThrottleProbeController {
   }
 }
 
-@Public()
 @RateLimit({ scope: 'global', short: { limit: 6 } })
 @Controller('probe-throttle-global')
 class GlobalThrottleProbeController {
@@ -660,7 +656,7 @@ describe('Global Rate Limiting with GCRA (e2e)', () => {
     assert.equal(body.success, false);
     assert.equal(body.statusCode, 500);
     assert.equal(body.error.code, 'INTERNAL_ERROR');
-    assert.equal(body.message, 'Server error occurred');
+    assert.equal(body.message, 'خطای داخلی سرور رخ داده است');
     assert.equal(response.body.includes('internal-redis-secret'), false);
     assert.ok(errorLogMock.mock.callCount() >= 1);
   });
