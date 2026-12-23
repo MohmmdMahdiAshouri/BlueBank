@@ -9,7 +9,6 @@ import { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from '../../app.module';
-import { Public } from '../../modules/auth/decorators/public.decorator';
 import { AppConfigService } from '../../config/app-config.service';
 import { validateEnv, type Env } from '../../config/env.config';
 import type { HealthResponse } from '../../health.controller';
@@ -18,7 +17,6 @@ import { RedisService } from '../redis/redis.service';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../result/api-result.types';
 import { DatabaseService } from './database.service';
 
-@Public()
 @Controller('probe-db-context')
 class DbContextProbeController {
   constructor(
