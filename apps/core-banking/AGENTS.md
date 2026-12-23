@@ -30,3 +30,8 @@ In addition to the repository-wide rules in the root `AGENTS.md`, all work insid
 - createdBy/updatedBy are plain nullable bigint, with no foreign key. null means system or anonymous.
 - All dates are UTC, stored in timestamptz. Convert to (Tehran/Iran) time only when displaying and in query.
 - Every migration has a working down(). Never edit a migration that has already been applied; add a new one.
+
+## Module Structure: Single Controller Policy
+
+- **Exactly One Controller per Module**: No NestJS module under `src/modules/` may define more than one controller. If a module grows to need a second distinct controller boundary, split it into a separate feature module instead.
+- **No `controllers/` Subfolder**: Because each module has at most one controller, place `<module>.controller.ts` directly in the module root (e.g., `src/modules/enrollments/enrollments.controller.ts`) instead of creating a `controllers/` subdirectory.

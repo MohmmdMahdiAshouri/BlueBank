@@ -12,61 +12,60 @@ import {
 } from '@nestjs/common';
 import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { Public } from '../../auth/decorators/public.decorator';
-import { ZodValidationPipe } from '../../../common/pipes/zod-validation.pipe';
-import { RateLimit } from '../../../common/throttler/rate-limit.decorator';
-import { ApiEndpoint } from '../../../docs/api-endpoint.decorator';
+import { AppException } from '../../common/exceptions/app.exception';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { RateLimit } from '../../common/throttler/rate-limit.decorator';
+import { ApiEndpoint } from '../../docs/api-endpoint.decorator';
 import {
   type EnrollmentStateResponseDto,
   enrollmentStateResponseSchema,
-} from '../schemas/enrollment-state.schema';
+} from './schemas/enrollment-state.schema';
 import {
   type EnrollmentVerifyDto,
   enrollmentVerifySchema,
-} from '../schemas/enrollment-verify.schema';
+} from './schemas/enrollment-verify.schema';
 import {
   type EnrollmentChallengeDto,
   enrollmentChallengeSchema,
-} from '../schemas/enrollments.schema';
-import { EnrollmentsService } from '../services/enrollments.service';
+} from './schemas/enrollments.schema';
+import { EnrollmentsService } from './services/enrollments.service';
 import {
   type EnrollmentBirthDateDto,
   enrollmentBirthDateSchema,
-} from '../schemas/enrollment-birth-date.schema';
+} from './schemas/enrollment-birth-date.schema';
 import {
   type EnrollmentFullNameDto,
   enrollmentFullNameSchema,
-} from '../schemas/enrollment-full-name.schema';
+} from './schemas/enrollment-full-name.schema';
 import {
   type EnrollmentNationalCodeDto,
   enrollmentNationalCodeSchema,
-} from '../schemas/enrollment-national-code.schema';
+} from './schemas/enrollment-national-code.schema';
 import {
   type EnrollmentOccupationDto,
   type EnrollmentOccupationItemDto,
   enrollmentOccupationSchema,
   enrollmentOccupationsListResponseSchema,
-} from '../schemas/enrollment-occupation.schema';
+} from './schemas/enrollment-occupation.schema';
 import {
   type EnrollmentPasswordDto,
   enrollmentPasswordSchema,
-} from '../schemas/enrollment-password.schema';
+} from './schemas/enrollment-password.schema';
 import {
   type EnrollmentPublicIdParamDto,
   enrollmentPublicIdParamSchema,
   enrollmentPublicIdSchema,
-} from '../schemas/enrollment-public-id.schema';
+} from './schemas/enrollment-public-id.schema';
 import {
   type EnrollmentReferralCodeDto,
   enrollmentReferralCodeSchema,
-} from '../schemas/enrollment-referral-code.schema';
+} from './schemas/enrollment-referral-code.schema';
 import {
   type EnrollmentUsernameDto,
   enrollmentUsernameSchema,
-} from '../schemas/enrollment-username.schema';
+} from './schemas/enrollment-username.schema';
 
 @ApiTags('Enrollments')
-@Public()
 @Controller('enrollments')
 export class EnrollmentsController {
   constructor(private readonly enrollmentsService: EnrollmentsService) {}
@@ -459,6 +458,11 @@ export class EnrollmentsController {
         request,
         abortController.signal,
       );
+    } catch (error) {
+      if (error instanceof AppException && error.code === 'VIDEO_TOO_LARGE') {
+        reply.header('connection', 'close');
+      }
+      throw error;
     } finally {
       reply.raw.off('close', onReplyClose);
     }
