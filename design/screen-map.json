@@ -1,0 +1,27 @@
+{
+  "baseUrl": "http://localhost:3000",
+  "framesDir": "design/frames",
+  "actualDir": ".playwright-mcp",
+  "defaultThreshold": 2,
+  "screens": [
+    {
+      "id": "HOME",
+      "name": "BlueBank Client Home",
+      "route": "/",
+      "fixture": null,
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/frames/HOME-light.png",
+        "dark": "design/frames/HOME-dark.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": "Starter placeholder entry; add reference PNG frames under design/frames/ to enable pixel diffing."
+    }
+  ]
+}
