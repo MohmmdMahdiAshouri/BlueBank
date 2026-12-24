@@ -1,27 +1,2534 @@
 {
   "baseUrl": "http://localhost:3000",
-  "framesDir": "design/frames",
+  "framesDir": "design/screens",
   "actualDir": ".playwright-mcp",
   "defaultThreshold": 2,
+  "tokens": {
+    "variables": "design/tokens/tokens.computed.json",
+    "styles": "design/tokens/styles.computed.json",
+    "loginStyles": "design/tokens/styles.login.computed.json"
+  },
+  "assetsDir": "design/assets",
   "screens": [
     {
-      "id": "HOME",
-      "name": "BlueBank Client Home",
+      "id": "E01-welcome",
+      "name": "E01 Welcome",
+      "group": "enrollment",
       "route": "/",
-      "fixture": null,
+      "fixture": "E01-welcome",
       "viewport": {
         "width": 390,
-        "height": 844
+        "height": 844,
+        "deviceScaleFactor": 2
       },
       "themes": ["light", "dark"],
       "threshold": 2,
       "frames": {
-        "light": "design/frames/HOME-light.png",
-        "dark": "design/frames/HOME-dark.png"
+        "light": "design/screens/light/E01-welcome.png",
+        "dark": "design/screens/dark/E01-welcome.png"
       },
       "testData": {},
       "masks": [],
-      "knownDiff": "Starter placeholder entry; add reference PNG frames under design/frames/ to enable pixel diffing."
+      "knownDiff": ""
+    },
+    {
+      "id": "E02-overview-accepted",
+      "name": "E02 Overview Accepted",
+      "group": "enrollment",
+      "route": "/enroll/overview",
+      "fixture": "E02-overview-accepted",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E02-overview-accepted.png",
+        "dark": "design/screens/dark/E02-overview-accepted.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E02-overview",
+      "name": "E02 Overview",
+      "group": "enrollment",
+      "route": "/enroll/overview",
+      "fixture": "E02-overview",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E02-overview.png",
+        "dark": "design/screens/dark/E02-overview.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E03-phone-error",
+      "name": "E03 Phone Error",
+      "group": "enrollment",
+      "route": "/enroll/phone",
+      "fixture": "E03-phone-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E03-phone-error.png",
+        "dark": "design/screens/dark/E03-phone-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E03-phone-filled",
+      "name": "E03 Phone Filled",
+      "group": "enrollment",
+      "route": "/enroll/phone",
+      "fixture": "E03-phone-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E03-phone-filled.png",
+        "dark": "design/screens/dark/E03-phone-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E03-phone-focus",
+      "name": "E03 Phone Focus",
+      "group": "enrollment",
+      "route": "/enroll/phone",
+      "fixture": "E03-phone-focus",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E03-phone-focus.png",
+        "dark": "design/screens/dark/E03-phone-focus.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E03-phone-rate-limited",
+      "name": "E03 Phone Rate Limited",
+      "group": "enrollment",
+      "route": "/enroll/phone",
+      "fixture": "E03-phone-rate-limited",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E03-phone-rate-limited.png",
+        "dark": "design/screens/dark/E03-phone-rate-limited.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E03-phone-support-sheet",
+      "name": "E03 Phone Support Sheet",
+      "group": "enrollment",
+      "route": "/enroll/phone",
+      "fixture": "E03-phone-support-sheet",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E03-phone-support-sheet.png",
+        "dark": "design/screens/dark/E03-phone-support-sheet.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E03-phone",
+      "name": "E03 Phone",
+      "group": "enrollment",
+      "route": "/enroll/phone",
+      "fixture": "E03-phone",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E03-phone.png",
+        "dark": "design/screens/dark/E03-phone.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E04-otp-error",
+      "name": "E04 Otp Error",
+      "group": "enrollment",
+      "route": "/enroll/otp",
+      "fixture": "E04-otp-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E04-otp-error.png",
+        "dark": "design/screens/dark/E04-otp-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E04-otp-network-error",
+      "name": "E04 Otp Network Error",
+      "group": "enrollment",
+      "route": "/enroll/otp",
+      "fixture": "E04-otp-network-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E04-otp-network-error.png",
+        "dark": "design/screens/dark/E04-otp-network-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E04-otp-partial",
+      "name": "E04 Otp Partial",
+      "group": "enrollment",
+      "route": "/enroll/otp",
+      "fixture": "E04-otp-partial",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E04-otp-partial.png",
+        "dark": "design/screens/dark/E04-otp-partial.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E04-otp-rate-limited",
+      "name": "E04 Otp Rate Limited",
+      "group": "enrollment",
+      "route": "/enroll/otp",
+      "fixture": "E04-otp-rate-limited",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E04-otp-rate-limited.png",
+        "dark": "design/screens/dark/E04-otp-rate-limited.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E04-otp-verifying",
+      "name": "E04 Otp Verifying",
+      "group": "enrollment",
+      "route": "/enroll/otp",
+      "fixture": "E04-otp-verifying",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E04-otp-verifying.png",
+        "dark": "design/screens/dark/E04-otp-verifying.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E04-otp",
+      "name": "E04 Otp",
+      "group": "enrollment",
+      "route": "/enroll/otp",
+      "fixture": "E04-otp",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E04-otp.png",
+        "dark": "design/screens/dark/E04-otp.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E05-national-id-error",
+      "name": "E05 National Id Error",
+      "group": "enrollment",
+      "route": "/enroll/national-id",
+      "fixture": "E05-national-id-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E05-national-id-error.png",
+        "dark": "design/screens/dark/E05-national-id-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E05-national-id-filled",
+      "name": "E05 National Id Filled",
+      "group": "enrollment",
+      "route": "/enroll/national-id",
+      "fixture": "E05-national-id-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E05-national-id-filled.png",
+        "dark": "design/screens/dark/E05-national-id-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E05-national-id",
+      "name": "E05 National Id",
+      "group": "enrollment",
+      "route": "/enroll/national-id",
+      "fixture": "E05-national-id",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E05-national-id.png",
+        "dark": "design/screens/dark/E05-national-id.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E06-full-name-filled",
+      "name": "E06 Full Name Filled",
+      "group": "enrollment",
+      "route": "/enroll/full-name",
+      "fixture": "E06-full-name-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E06-full-name-filled.png",
+        "dark": "design/screens/dark/E06-full-name-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E06-full-name",
+      "name": "E06 Full Name",
+      "group": "enrollment",
+      "route": "/enroll/full-name",
+      "fixture": "E06-full-name",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E06-full-name.png",
+        "dark": "design/screens/dark/E06-full-name.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E07-birth-date",
+      "name": "E07 Birth Date",
+      "group": "enrollment",
+      "route": "/enroll/birth-date",
+      "fixture": "E07-birth-date",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E07-birth-date.png",
+        "dark": "design/screens/dark/E07-birth-date.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E08-referral-error",
+      "name": "E08 Referral Error",
+      "group": "enrollment",
+      "route": "/enroll/referral",
+      "fixture": "E08-referral-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E08-referral-error.png",
+        "dark": "design/screens/dark/E08-referral-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E08-referral-filled",
+      "name": "E08 Referral Filled",
+      "group": "enrollment",
+      "route": "/enroll/referral",
+      "fixture": "E08-referral-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E08-referral-filled.png",
+        "dark": "design/screens/dark/E08-referral-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E08-referral-saving",
+      "name": "E08 Referral Saving",
+      "group": "enrollment",
+      "route": "/enroll/referral",
+      "fixture": "E08-referral-saving",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E08-referral-saving.png",
+        "dark": "design/screens/dark/E08-referral-saving.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E08-referral-validation-error",
+      "name": "E08 Referral Validation Error",
+      "group": "enrollment",
+      "route": "/enroll/referral",
+      "fixture": "E08-referral-validation-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E08-referral-validation-error.png",
+        "dark": "design/screens/dark/E08-referral-validation-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E08-referral",
+      "name": "E08 Referral",
+      "group": "enrollment",
+      "route": "/enroll/referral",
+      "fixture": "E08-referral",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E08-referral.png",
+        "dark": "design/screens/dark/E08-referral.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E09-username-filled",
+      "name": "E09 Username Filled",
+      "group": "enrollment",
+      "route": "/enroll/username",
+      "fixture": "E09-username-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E09-username-filled.png",
+        "dark": "design/screens/dark/E09-username-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E09-username-invalid",
+      "name": "E09 Username Invalid",
+      "group": "enrollment",
+      "route": "/enroll/username",
+      "fixture": "E09-username-invalid",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E09-username-invalid.png",
+        "dark": "design/screens/dark/E09-username-invalid.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E09-username-taken",
+      "name": "E09 Username Taken",
+      "group": "enrollment",
+      "route": "/enroll/username",
+      "fixture": "E09-username-taken",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E09-username-taken.png",
+        "dark": "design/screens/dark/E09-username-taken.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E09-username",
+      "name": "E09 Username",
+      "group": "enrollment",
+      "route": "/enroll/username",
+      "fixture": "E09-username",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E09-username.png",
+        "dark": "design/screens/dark/E09-username.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E10-password-error",
+      "name": "E10 Password Error",
+      "group": "enrollment",
+      "route": "/enroll/password",
+      "fixture": "E10-password-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E10-password-error.png",
+        "dark": "design/screens/dark/E10-password-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E10-password-partial",
+      "name": "E10 Password Partial",
+      "group": "enrollment",
+      "route": "/enroll/password",
+      "fixture": "E10-password-partial",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E10-password-partial.png",
+        "dark": "design/screens/dark/E10-password-partial.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E10-password-revealed",
+      "name": "E10 Password Revealed",
+      "group": "enrollment",
+      "route": "/enroll/password",
+      "fixture": "E10-password-revealed",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E10-password-revealed.png",
+        "dark": "design/screens/dark/E10-password-revealed.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E10-password-valid",
+      "name": "E10 Password Valid",
+      "group": "enrollment",
+      "route": "/enroll/password",
+      "fixture": "E10-password-valid",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E10-password-valid.png",
+        "dark": "design/screens/dark/E10-password-valid.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E10-password",
+      "name": "E10 Password",
+      "group": "enrollment",
+      "route": "/enroll/password",
+      "fixture": "E10-password",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E10-password.png",
+        "dark": "design/screens/dark/E10-password.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E11-job-error",
+      "name": "E11 Job Error",
+      "group": "enrollment",
+      "route": "/enroll/job",
+      "fixture": "E11-job-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E11-job-error.png",
+        "dark": "design/screens/dark/E11-job-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E11-job-search-empty",
+      "name": "E11 Job Search Empty",
+      "group": "enrollment",
+      "route": "/enroll/job",
+      "fixture": "E11-job-search-empty",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E11-job-search-empty.png",
+        "dark": "design/screens/dark/E11-job-search-empty.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E11-job-search",
+      "name": "E11 Job Search",
+      "group": "enrollment",
+      "route": "/enroll/job",
+      "fixture": "E11-job-search",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E11-job-search.png",
+        "dark": "design/screens/dark/E11-job-search.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E11-job-selected",
+      "name": "E11 Job Selected",
+      "group": "enrollment",
+      "route": "/enroll/job",
+      "fixture": "E11-job-selected",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E11-job-selected.png",
+        "dark": "design/screens/dark/E11-job-selected.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E11-job",
+      "name": "E11 Job",
+      "group": "enrollment",
+      "route": "/enroll/job",
+      "fixture": "E11-job",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E11-job.png",
+        "dark": "design/screens/dark/E11-job.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-confirm",
+      "name": "E12 Video Confirm",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-confirm",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-confirm.png",
+        "dark": "design/screens/dark/E12-video-confirm.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-failed",
+      "name": "E12 Video Failed",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-failed",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-failed.png",
+        "dark": "design/screens/dark/E12-video-failed.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-no-microphone",
+      "name": "E12 Video No Microphone",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-no-microphone",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-no-microphone.png",
+        "dark": "design/screens/dark/E12-video-no-microphone.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-opening",
+      "name": "E12 Video Opening",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-opening",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-opening.png",
+        "dark": "design/screens/dark/E12-video-opening.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-permission-denied",
+      "name": "E12 Video Permission Denied",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-permission-denied",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-permission-denied.png",
+        "dark": "design/screens/dark/E12-video-permission-denied.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-ready",
+      "name": "E12 Video Ready",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-ready",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-ready.png",
+        "dark": "design/screens/dark/E12-video-ready.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-recording",
+      "name": "E12 Video Recording",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-recording",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-recording.png",
+        "dark": "design/screens/dark/E12-video-recording.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-review",
+      "name": "E12 Video Review",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-review",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-review.png",
+        "dark": "design/screens/dark/E12-video-review.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E12-video-sending",
+      "name": "E12 Video Sending",
+      "group": "enrollment",
+      "route": "/enroll/video",
+      "fixture": "E12-video-sending",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E12-video-sending.png",
+        "dark": "design/screens/dark/E12-video-sending.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E13-status-approved",
+      "name": "E13 Status Approved",
+      "group": "enrollment",
+      "route": "/enroll/status",
+      "fixture": "E13-status-approved",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E13-status-approved.png",
+        "dark": "design/screens/dark/E13-status-approved.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E13-status-loading",
+      "name": "E13 Status Loading",
+      "group": "enrollment",
+      "route": "/enroll/status",
+      "fixture": "E13-status-loading",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E13-status-loading.png",
+        "dark": "design/screens/dark/E13-status-loading.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E13-status-pending",
+      "name": "E13 Status Pending",
+      "group": "enrollment",
+      "route": "/enroll/status",
+      "fixture": "E13-status-pending",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E13-status-pending.png",
+        "dark": "design/screens/dark/E13-status-pending.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "E13-status-rejected",
+      "name": "E13 Status Rejected",
+      "group": "enrollment",
+      "route": "/enroll/status",
+      "fixture": "E13-status-rejected",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/E13-status-rejected.png",
+        "dark": "design/screens/dark/E13-status-rejected.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-biometric-hover",
+      "name": "L01 Login Biometric Hover",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-biometric-hover",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-biometric-hover.png",
+        "dark": "design/screens/dark/L01-login-biometric-hover.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-biometric-pending",
+      "name": "L01 Login Biometric Pending",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-biometric-pending",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-biometric-pending.png",
+        "dark": "design/screens/dark/L01-login-biometric-pending.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-biometric",
+      "name": "L01 Login Biometric",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-biometric",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-biometric.png",
+        "dark": "design/screens/dark/L01-login-biometric.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-desktop",
+      "name": "L01 Login Desktop",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-desktop",
+      "viewport": {
+        "width": 1280,
+        "height": 800,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-desktop.png",
+        "dark": "design/screens/dark/L01-login-desktop.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-error-account-blocked",
+      "name": "L01 Login Error Account Blocked",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-error-account-blocked",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-error-account-blocked.png",
+        "dark": "design/screens/dark/L01-login-error-account-blocked.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-error-account-closed",
+      "name": "L01 Login Error Account Closed",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-error-account-closed",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-error-account-closed.png",
+        "dark": "design/screens/dark/L01-login-error-account-closed.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-error-code-requested-too-often",
+      "name": "L01 Login Error Code Requested Too Often",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-error-code-requested-too-often",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-error-code-requested-too-often.png",
+        "dark": "design/screens/dark/L01-login-error-code-requested-too-often.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-error-device-not-recognized",
+      "name": "L01 Login Error Device Not Recognized",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-error-device-not-recognized",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-error-device-not-recognized.png",
+        "dark": "design/screens/dark/L01-login-error-device-not-recognized.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-error-network",
+      "name": "L01 Login Error Network",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-error-network",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-error-network.png",
+        "dark": "design/screens/dark/L01-login-error-network.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-error-too-many-attempts",
+      "name": "L01 Login Error Too Many Attempts",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-error-too-many-attempts",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-error-too-many-attempts.png",
+        "dark": "design/screens/dark/L01-login-error-too-many-attempts.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-error-untranslated",
+      "name": "L01 Login Error Untranslated",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-error-untranslated",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-error-untranslated.png",
+        "dark": "design/screens/dark/L01-login-error-untranslated.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-error",
+      "name": "L01 Login Error",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-error.png",
+        "dark": "design/screens/dark/L01-login-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-filled",
+      "name": "L01 Login Filled",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-filled.png",
+        "dark": "design/screens/dark/L01-login-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-focus-password",
+      "name": "L01 Login Focus Password",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-focus-password",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-focus-password.png",
+        "dark": "design/screens/dark/L01-login-focus-password.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-focus-username",
+      "name": "L01 Login Focus Username",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-focus-username",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-focus-username.png",
+        "dark": "design/screens/dark/L01-login-focus-username.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-hover-recover-link",
+      "name": "L01 Login Hover Recover Link",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-hover-recover-link",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-hover-recover-link.png",
+        "dark": "design/screens/dark/L01-login-hover-recover-link.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-hover-submit",
+      "name": "L01 Login Hover Submit",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-hover-submit",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-hover-submit.png",
+        "dark": "design/screens/dark/L01-login-hover-submit.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-keyboard-focus-submit",
+      "name": "L01 Login Keyboard Focus Submit",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-keyboard-focus-submit",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-keyboard-focus-submit.png",
+        "dark": "design/screens/dark/L01-login-keyboard-focus-submit.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-keyboard-open-390x480",
+      "name": "L01 Login Keyboard Open 390x480",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-keyboard-open-390x480",
+      "viewport": {
+        "width": 390,
+        "height": 480,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-keyboard-open-390x480.png",
+        "dark": "design/screens/dark/L01-login-keyboard-open-390x480.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-loading",
+      "name": "L01 Login Loading",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-loading",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-loading.png",
+        "dark": "design/screens/dark/L01-login-loading.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-notice-account-blocked",
+      "name": "L01 Login Notice Account Blocked",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-notice-account-blocked",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-notice-account-blocked.png",
+        "dark": "design/screens/dark/L01-login-notice-account-blocked.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-notice-session-expired",
+      "name": "L01 Login Notice Session Expired",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-notice-session-expired",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-notice-session-expired.png",
+        "dark": "design/screens/dark/L01-login-notice-session-expired.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-notice-signed-out-for-security",
+      "name": "L01 Login Notice Signed Out For Security",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-notice-signed-out-for-security",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-notice-signed-out-for-security.png",
+        "dark": "design/screens/dark/L01-login-notice-signed-out-for-security.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-returned-from-otp",
+      "name": "L01 Login Returned From Otp",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-returned-from-otp",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-returned-from-otp.png",
+        "dark": "design/screens/dark/L01-login-returned-from-otp.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-small-320x568",
+      "name": "L01 Login Small 320x568",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-small-320x568",
+      "viewport": {
+        "width": 320,
+        "height": 568,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-small-320x568.png",
+        "dark": "design/screens/dark/L01-login-small-320x568.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-support-sheet-hover",
+      "name": "L01 Login Support Sheet Hover",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-support-sheet-hover",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-support-sheet-hover.png",
+        "dark": "design/screens/dark/L01-login-support-sheet-hover.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-support-sheet",
+      "name": "L01 Login Support Sheet",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-support-sheet",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-support-sheet.png",
+        "dark": "design/screens/dark/L01-login-support-sheet.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login-username-only",
+      "name": "L01 Login Username Only",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login-username-only",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login-username-only.png",
+        "dark": "design/screens/dark/L01-login-username-only.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L01-login",
+      "name": "L01 Login",
+      "group": "login",
+      "route": "/login",
+      "fixture": "L01-login",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L01-login.png",
+        "dark": "design/screens/dark/L01-login.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L02-otp-error-network",
+      "name": "L02 Otp Error Network",
+      "group": "login",
+      "route": "/login/otp",
+      "fixture": "L02-otp-error-network",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L02-otp-error-network.png",
+        "dark": "design/screens/dark/L02-otp-error-network.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L02-otp-error-too-many-attempts",
+      "name": "L02 Otp Error Too Many Attempts",
+      "group": "login",
+      "route": "/login/otp",
+      "fixture": "L02-otp-error-too-many-attempts",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L02-otp-error-too-many-attempts.png",
+        "dark": "design/screens/dark/L02-otp-error-too-many-attempts.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L02-otp-error",
+      "name": "L02 Otp Error",
+      "group": "login",
+      "route": "/login/otp",
+      "fixture": "L02-otp-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L02-otp-error.png",
+        "dark": "design/screens/dark/L02-otp-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L02-otp-hover-back",
+      "name": "L02 Otp Hover Back",
+      "group": "login",
+      "route": "/login/otp",
+      "fixture": "L02-otp-hover-back",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L02-otp-hover-back.png",
+        "dark": "design/screens/dark/L02-otp-hover-back.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L02-otp-loading",
+      "name": "L02 Otp Loading",
+      "group": "login",
+      "route": "/login/otp",
+      "fixture": "L02-otp-loading",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L02-otp-loading.png",
+        "dark": "design/screens/dark/L02-otp-loading.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L02-otp-partial",
+      "name": "L02 Otp Partial",
+      "group": "login",
+      "route": "/login/otp",
+      "fixture": "L02-otp-partial",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L02-otp-partial.png",
+        "dark": "design/screens/dark/L02-otp-partial.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L02-otp",
+      "name": "L02 Otp",
+      "group": "login",
+      "route": "/login/otp",
+      "fixture": "L02-otp",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L02-otp.png",
+        "dark": "design/screens/dark/L02-otp.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L03-recover-hover",
+      "name": "L03 Recover Hover",
+      "group": "login",
+      "route": "/recover",
+      "fixture": "L03-recover-hover",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L03-recover-hover.png",
+        "dark": "design/screens/dark/L03-recover-hover.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L03-recover-keyboard-focus",
+      "name": "L03 Recover Keyboard Focus",
+      "group": "login",
+      "route": "/recover",
+      "fixture": "L03-recover-keyboard-focus",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L03-recover-keyboard-focus.png",
+        "dark": "design/screens/dark/L03-recover-keyboard-focus.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L03-recover",
+      "name": "L03 Recover",
+      "group": "login",
+      "route": "/recover",
+      "fixture": "L03-recover",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L03-recover.png",
+        "dark": "design/screens/dark/L03-recover.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L04-recover-phone-error",
+      "name": "L04 Recover Phone Error",
+      "group": "login",
+      "route": "/recover/phone",
+      "fixture": "L04-recover-phone-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L04-recover-phone-error.png",
+        "dark": "design/screens/dark/L04-recover-phone-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L04-recover-phone-filled",
+      "name": "L04 Recover Phone Filled",
+      "group": "login",
+      "route": "/recover/phone",
+      "fixture": "L04-recover-phone-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L04-recover-phone-filled.png",
+        "dark": "design/screens/dark/L04-recover-phone-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L04-recover-phone-focus",
+      "name": "L04 Recover Phone Focus",
+      "group": "login",
+      "route": "/recover/phone",
+      "fixture": "L04-recover-phone-focus",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L04-recover-phone-focus.png",
+        "dark": "design/screens/dark/L04-recover-phone-focus.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L04-recover-phone-password-title",
+      "name": "L04 Recover Phone Password Title",
+      "group": "login",
+      "route": "/recover/phone",
+      "fixture": "L04-recover-phone-password-title",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L04-recover-phone-password-title.png",
+        "dark": "design/screens/dark/L04-recover-phone-password-title.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L04-recover-phone",
+      "name": "L04 Recover Phone",
+      "group": "login",
+      "route": "/recover/phone",
+      "fixture": "L04-recover-phone",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L04-recover-phone.png",
+        "dark": "design/screens/dark/L04-recover-phone.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L05-recover-code-filled",
+      "name": "L05 Recover Code Filled",
+      "group": "login",
+      "route": "/recover/code",
+      "fixture": "L05-recover-code-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L05-recover-code-filled.png",
+        "dark": "design/screens/dark/L05-recover-code-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L05-recover-code-partial",
+      "name": "L05 Recover Code Partial",
+      "group": "login",
+      "route": "/recover/code",
+      "fixture": "L05-recover-code-partial",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L05-recover-code-partial.png",
+        "dark": "design/screens/dark/L05-recover-code-partial.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L05-recover-code",
+      "name": "L05 Recover Code",
+      "group": "login",
+      "route": "/recover/code",
+      "fixture": "L05-recover-code",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L05-recover-code.png",
+        "dark": "design/screens/dark/L05-recover-code.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L06-recover-username",
+      "name": "L06 Recover Username",
+      "group": "login",
+      "route": "/recover/username",
+      "fixture": "L06-recover-username",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L06-recover-username.png",
+        "dark": "design/screens/dark/L06-recover-username.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L07-recover-password-error",
+      "name": "L07 Recover Password Error",
+      "group": "login",
+      "route": "/recover/password",
+      "fixture": "L07-recover-password-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L07-recover-password-error.png",
+        "dark": "design/screens/dark/L07-recover-password-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L07-recover-password-filled",
+      "name": "L07 Recover Password Filled",
+      "group": "login",
+      "route": "/recover/password",
+      "fixture": "L07-recover-password-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L07-recover-password-filled.png",
+        "dark": "design/screens/dark/L07-recover-password-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L07-recover-password-focus",
+      "name": "L07 Recover Password Focus",
+      "group": "login",
+      "route": "/recover/password",
+      "fixture": "L07-recover-password-focus",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L07-recover-password-focus.png",
+        "dark": "design/screens/dark/L07-recover-password-focus.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L07-recover-password-mismatch-typing",
+      "name": "L07 Recover Password Mismatch Typing",
+      "group": "login",
+      "route": "/recover/password",
+      "fixture": "L07-recover-password-mismatch-typing",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L07-recover-password-mismatch-typing.png",
+        "dark": "design/screens/dark/L07-recover-password-mismatch-typing.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L07-recover-password-partial",
+      "name": "L07 Recover Password Partial",
+      "group": "login",
+      "route": "/recover/password",
+      "fixture": "L07-recover-password-partial",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L07-recover-password-partial.png",
+        "dark": "design/screens/dark/L07-recover-password-partial.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L07-recover-password",
+      "name": "L07 Recover Password",
+      "group": "login",
+      "route": "/recover/password",
+      "fixture": "L07-recover-password",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L07-recover-password.png",
+        "dark": "design/screens/dark/L07-recover-password.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L08-recover-done",
+      "name": "L08 Recover Done",
+      "group": "login",
+      "route": "/recover/done",
+      "fixture": "L08-recover-done",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L08-recover-done.png",
+        "dark": "design/screens/dark/L08-recover-done.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock-error-network",
+      "name": "L09 Lock Error Network",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock-error-network",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock-error-network.png",
+        "dark": "design/screens/dark/L09-lock-error-network.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock-error-no-count",
+      "name": "L09 Lock Error No Count",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock-error-no-count",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock-error-no-count.png",
+        "dark": "design/screens/dark/L09-lock-error-no-count.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock-error",
+      "name": "L09 Lock Error",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock-error",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock-error.png",
+        "dark": "design/screens/dark/L09-lock-error.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock-filled",
+      "name": "L09 Lock Filled",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock-filled",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock-filled.png",
+        "dark": "design/screens/dark/L09-lock-filled.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock-hover-signout",
+      "name": "L09 Lock Hover Signout",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock-hover-signout",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock-hover-signout.png",
+        "dark": "design/screens/dark/L09-lock-hover-signout.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock-loading",
+      "name": "L09 Lock Loading",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock-loading",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock-loading.png",
+        "dark": "design/screens/dark/L09-lock-loading.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock-no-username",
+      "name": "L09 Lock No Username",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock-no-username",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock-no-username.png",
+        "dark": "design/screens/dark/L09-lock-no-username.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock-unfocused",
+      "name": "L09 Lock Unfocused",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock-unfocused",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock-unfocused.png",
+        "dark": "design/screens/dark/L09-lock-unfocused.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L09-lock",
+      "name": "L09 Lock",
+      "group": "login",
+      "route": "/lock",
+      "fixture": "L09-lock",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L09-lock.png",
+        "dark": "design/screens/dark/L09-lock.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L10-welcome-hover-login",
+      "name": "L10 Welcome Hover Login",
+      "group": "login",
+      "route": "/welcome",
+      "fixture": "L10-welcome-hover-login",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L10-welcome-hover-login.png",
+        "dark": "design/screens/dark/L10-welcome-hover-login.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L10-welcome",
+      "name": "L10 Welcome",
+      "group": "login",
+      "route": "/welcome",
+      "fixture": "L10-welcome",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L10-welcome.png",
+        "dark": "design/screens/dark/L10-welcome.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
+    },
+    {
+      "id": "L11-splash",
+      "name": "L11 Splash",
+      "group": "login",
+      "route": "/splash",
+      "fixture": "L11-splash",
+      "viewport": {
+        "width": 390,
+        "height": 844,
+        "deviceScaleFactor": 2
+      },
+      "themes": ["light", "dark"],
+      "threshold": 2,
+      "frames": {
+        "light": "design/screens/light/L11-splash.png",
+        "dark": "design/screens/dark/L11-splash.png"
+      },
+      "testData": {},
+      "masks": [],
+      "knownDiff": ""
     }
   ]
 }
