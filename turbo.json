@@ -9,7 +9,23 @@
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": ["PORT", "NEXT_PUBLIC_API_URL", "VITE_PORT", "VITE_API_URL", "CLIENT_URL", "PANEL_URL"]
+      "env": [
+        "PORT",
+        "NEXT_PUBLIC_API_URL",
+        "NEXT_PUBLIC_ENROLLMENT_SERVICE",
+        "NEXT_PUBLIC_FIXTURES",
+        "NEXT_PUBLIC_BRAND_APP_NAME",
+        "NEXT_PUBLIC_BRAND_SHORT_NAME",
+        "NEXT_PUBLIC_BRAND_WORDMARK",
+        "NEXT_PUBLIC_BRAND_CARD_NAME",
+        "NEXT_PUBLIC_BRAND_SUPPORT_NAME",
+        "NEXT_PUBLIC_BRAND_TAGLINE",
+        "NEXT_PUBLIC_BRAND_SUPPORT_PHONE",
+        "VITE_PORT",
+        "VITE_API_URL",
+        "CLIENT_URL",
+        "PANEL_URL"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^build"],

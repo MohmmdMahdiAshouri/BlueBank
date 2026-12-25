@@ -4,3 +4,5 @@ allowBuilds:
   '@scarf/scarf': false
   '@swc/core': true
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@hookform/resolvers@7.0.27'

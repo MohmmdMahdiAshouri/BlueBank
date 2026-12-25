@@ -1,0 +1,30 @@
+# apps/client — Frontend Architecture Rules
+
+This app (`@repo/client`) is a **strictly Client-Side Rendered (CSR)** Persian RTL enrollment teaching template designed to be **portable to plain React** (with zero Next.js server lock-in).
+
+## Mandatory Architecture Constraints
+
+1. **CSR-Only (No SSR / No SSG Data / No Server Features)**
+   - Do **not** use Next.js Cache Components (`cacheComponents: true` or `'use cache'`).
+   - Do **not** use Server Actions (`'use server'`), `next/server`, `cookies()`, `headers()`, Route Handlers, or server-side data fetching.
+   - All UI, providers, state, forms, data hooks, and feature components must be `'use client'`.
+   - Files under `src/app/**/page.tsx` must stay ultra-thin wrappers that render a `'use client'` feature component (plus static `metadata`/`viewport` only in `src/app/layout.tsx`).
+
+2. **Portable React Boundary (Future Next.js Exit)**
+   - Never import `next/link` or `next/navigation` directly inside `src/components/` or `src/features/`. Import navigation helpers exclusively from `@/lib/navigation` so swapping routers later (e.g., React Router or TanStack Router) is a single-file change.
+   - Never rely on the Next.js Image Optimization server (`images.unoptimized: true` is enforced in `next.config.mjs`). Prefer standard `<img>` for static local assets where portability matters.
+   - Isolate font loading in `src/assets/fonts/index.ts` so migrating from `next/font/local` to a plain CSS `@font-face` rule requires editing one file.
+   - Keep business logic, validation schemas, stores, and API services pure TypeScript with zero Next.js imports.
+
+3. **Tooling & Testing Policy (No Vite / No Vitest)**
+   - **Never** install `vite` or `vitest` in `apps/client` (those are reserved for `apps/panel`).
+   - Unit tests use Node.js built-in `node:test` and `node:assert/strict` (`pnpm --filter @repo/client test`).
+   - End-to-end tests and visual checks use `@playwright/test` (`pnpm --filter @repo/client test:e2e`).
+
+4. **Design System & Guardrails**
+   - Do **not** reference removed legacy app source files; the template owns all code inside `apps/client/src/`.
+   - Never read or modify `apps/core-banking/**` or `apps/backend/**`.
+   - Tokens only (`src/app/globals.css`), `cva` variants for UI primitives, logical RTL Tailwind classes (`ps-`, `pe-`, `ms-`, `me-`, `start-`, `end-`, `text-start`, `text-end`), no physical `left`/`right` utilities.
+   - All brand strings come strictly from `src/config/brand.ts` (backed by `src/env.ts`). Wrap wordmarks with `data-brand-wordmark` and inline brand names with `<span data-brand-text>`.
+   - Never read `process.env` directly outside `src/env.ts`.
+   - All tests follow the **AAA (Arrange, Act, Assert)** pattern; all functions follow **Guard Clauses & Happy Path Last**.
