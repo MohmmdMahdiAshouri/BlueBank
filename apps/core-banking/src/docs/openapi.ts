@@ -16,6 +16,7 @@ import { z } from 'zod';
 export const OPENAPI_COMPONENT_SCHEMAS = {
   API_ERROR_RESPONSE: 'ApiErrorResponse',
   VALIDATION_ERROR_RESPONSE: 'ValidationErrorResponse',
+  API_ERROR_CODE: 'ApiErrorCode',
 } as const;
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head'] as const;
@@ -69,9 +70,43 @@ export function createApiSuccessOpenApiSchema(options: {
   };
 }
 
+export function createApiErrorResponseSchema(
+  baseComponentName: string,
+  codes?: readonly string[],
+): SchemaObject & Partial<ReferenceObject> {
+  if (!codes || codes.length === 0) {
+    return openApiComponentRef(baseComponentName);
+  }
+
+  const uniqueCodes = Array.from(new Set(codes));
+
+  return {
+    allOf: [
+      openApiComponentRef(baseComponentName),
+      {
+        type: 'object',
+        properties: {
+          error: {
+            type: 'object',
+            properties: {
+              code: {
+                type: 'string',
+                enum: uniqueCodes,
+              },
+            },
+            required: ['code'],
+          },
+        },
+        required: ['error'],
+      },
+    ],
+  };
+}
+
 function createApiErrorOpenApiSchema(options: {
   statusCode: number;
   code: string;
+  codeEnum?: readonly string[];
   message: string;
   detailsSchema?: SchemaObject;
   requireDetails?: boolean;
@@ -88,7 +123,11 @@ function createApiErrorOpenApiSchema(options: {
       error: {
         type: 'object',
         properties: {
-          code: { type: 'string', example: options.code },
+          code: {
+            type: 'string',
+            ...(options.codeEnum ? { enum: [...options.codeEnum] } : {}),
+            example: options.code,
+          },
           ...(options.detailsSchema ? { details: options.detailsSchema } : { details: {} }),
         },
         required: errorRequired,
@@ -100,6 +139,70 @@ function createApiErrorOpenApiSchema(options: {
     required: ['success', 'statusCode', 'message', 'data', 'error', 'path', 'timestamp'],
     additionalProperties: false,
   };
+}
+
+function extractErrorCodeEnum(schema: SchemaObject | ReferenceObject | undefined): string[] {
+  if (!schema || !('allOf' in schema) || !Array.isArray(schema.allOf)) {
+    return [];
+  }
+
+  const collected: string[] = [];
+  for (const part of schema.allOf) {
+    if (!part || '$ref' in part) {
+      continue;
+    }
+
+    const errorSchema = part.properties?.error;
+    if (!errorSchema || '$ref' in errorSchema) {
+      continue;
+    }
+
+    const codeSchema = errorSchema.properties?.code;
+    if (!codeSchema || '$ref' in codeSchema || !Array.isArray(codeSchema.enum)) {
+      continue;
+    }
+
+    for (const value of codeSchema.enum) {
+      if (typeof value === 'string') {
+        collected.push(value);
+      }
+    }
+  }
+
+  return collected;
+}
+
+function collectApiErrorCodes(document: OpenAPIObject): string[] {
+  const codes = new Set<string>([
+    'INTERNAL_ERROR',
+    'VALIDATION_FAILED',
+    'BAD_REQUEST',
+    'PAYLOAD_TOO_LARGE',
+    'UNSUPPORTED_MEDIA_TYPE',
+  ]);
+
+  for (const pathItem of Object.values(document.paths) as PathItemObject[]) {
+    for (const method of HTTP_METHODS) {
+      const operation = pathItem[method];
+      if (!operation) {
+        continue;
+      }
+
+      for (const response of Object.values(operation.responses)) {
+        if (!response || isReferenceObject(response)) {
+          continue;
+        }
+
+        const jsonSchema = response.content?.['application/json']?.schema as
+          SchemaObject | ReferenceObject | undefined;
+        for (const code of extractErrorCodeEnum(jsonSchema)) {
+          codes.add(code);
+        }
+      }
+    }
+  }
+
+  return Array.from(codes).sort();
 }
 
 function createJsonComponentResponse(description: string, schemaName: string): ResponseObject {
@@ -150,8 +253,23 @@ function attachSharedResponseDefaults(operation: OperationObject): void {
 }
 
 export function enrichOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
+  for (const pathItem of Object.values(document.paths) as PathItemObject[]) {
+    for (const method of HTTP_METHODS) {
+      const operation = pathItem[method];
+      if (operation) {
+        attachSharedResponseDefaults(operation);
+      }
+    }
+  }
+
+  const allErrorCodes = collectApiErrorCodes(document);
+
   document.components ??= {};
   document.components.schemas = {
+    [OPENAPI_COMPONENT_SCHEMAS.API_ERROR_CODE]: {
+      type: 'string',
+      enum: allErrorCodes,
+    },
     [OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]: createApiErrorOpenApiSchema({
       statusCode: 500,
       code: 'INTERNAL_ERROR',
@@ -160,6 +278,7 @@ export function enrichOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
     [OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE]: createApiErrorOpenApiSchema({
       statusCode: 400,
       code: 'VALIDATION_FAILED',
+      codeEnum: ['VALIDATION_FAILED'],
       message: 'اطلاعات ارسالی نامعتبر است',
       detailsSchema: {
         type: 'array',
@@ -169,15 +288,6 @@ export function enrichOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
     }),
     ...document.components.schemas,
   };
-
-  for (const pathItem of Object.values(document.paths) as PathItemObject[]) {
-    for (const method of HTTP_METHODS) {
-      const operation = pathItem[method];
-      if (operation) {
-        attachSharedResponseDefaults(operation);
-      }
-    }
-  }
 
   return document;
 }

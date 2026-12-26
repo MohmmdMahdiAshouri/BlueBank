@@ -85,9 +85,20 @@ export class EnrollmentsController {
     },
     errors: [
       {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
         status: HttpStatus.TOO_MANY_REQUESTS,
         description:
           'Endpoint rate limit, challenge cooldown, hourly challenge quota, or failed verification lockout exceeded',
+        codes: [
+          'RATE_LIMITED',
+          'CHALLENGE_COOLDOWN_ACTIVE',
+          'OTP_VERIFY_ATTEMPTS_EXCEEDED',
+          'CHALLENGE_HOURLY_LIMIT_EXCEEDED',
+        ],
       },
     ],
   })
@@ -113,12 +124,24 @@ export class EnrollmentsController {
     },
     errors: [
       {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.CONFLICT,
+        description: 'Active enrollment already exists for this phone number',
+        codes: ['ENROLLMENT_ALREADY_ACTIVE'],
+      },
+      {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         description: 'Invalid or expired OTP code',
+        codes: ['INVALID_OR_EXPIRED_OTP'],
       },
       {
         status: HttpStatus.TOO_MANY_REQUESTS,
         description: 'Endpoint IP rate limit or per-phone failed verification limit exceeded',
+        codes: ['RATE_LIMITED', 'OTP_VERIFY_ATTEMPTS_EXCEEDED'],
       },
     ],
   })
@@ -139,6 +162,13 @@ export class EnrollmentsController {
       message: 'Allowed occupations retrieved successfully',
       schema: enrollmentOccupationsListResponseSchema,
     },
+    errors: [
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
+    ],
   })
   async listOccupations(): Promise<EnrollmentOccupationItemDto[]> {
     return this.enrollmentsService.listOccupations();
@@ -157,8 +187,21 @@ export class EnrollmentsController {
       schema: enrollmentStateResponseSchema,
     },
     errors: [
-      { status: HttpStatus.BAD_REQUEST, description: 'Malformed publicId UUID parameter' },
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Malformed publicId UUID parameter',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
     ],
   })
   async getState(
@@ -182,13 +225,37 @@ export class EnrollmentsController {
       schema: enrollmentStateResponseSchema,
     },
     errors: [
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
       {
         status: HttpStatus.CONFLICT,
         description:
           'National code already taken, step not allowed, enrollment locked, or stale version',
+        codes: [
+          'NATIONAL_CODE_TAKEN',
+          'ENROLLMENT_STEP_NOT_ALLOWED',
+          'ENROLLMENT_LOCKED',
+          'ENROLLMENT_CHANGED',
+        ],
       },
-      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.GONE,
+        description: 'Enrollment has expired',
+        codes: ['ENROLLMENT_EXPIRED'],
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
     ],
   })
   async setNationalCode(
@@ -213,12 +280,31 @@ export class EnrollmentsController {
       schema: enrollmentStateResponseSchema,
     },
     errors: [
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
       {
         status: HttpStatus.CONFLICT,
         description: 'Step not allowed, enrollment locked, or stale version',
+        codes: ['ENROLLMENT_STEP_NOT_ALLOWED', 'ENROLLMENT_LOCKED', 'ENROLLMENT_CHANGED'],
       },
-      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.GONE,
+        description: 'Enrollment has expired',
+        codes: ['ENROLLMENT_EXPIRED'],
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
     ],
   })
   async setFullName(
@@ -243,12 +329,31 @@ export class EnrollmentsController {
       schema: enrollmentStateResponseSchema,
     },
     errors: [
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
       {
         status: HttpStatus.CONFLICT,
         description: 'Step not allowed, enrollment locked, or stale version',
+        codes: ['ENROLLMENT_STEP_NOT_ALLOWED', 'ENROLLMENT_LOCKED', 'ENROLLMENT_CHANGED'],
       },
-      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.GONE,
+        description: 'Enrollment has expired',
+        codes: ['ENROLLMENT_EXPIRED'],
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
     ],
   })
   async setBirthDate(
@@ -273,12 +378,31 @@ export class EnrollmentsController {
       schema: enrollmentStateResponseSchema,
     },
     errors: [
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
       {
         status: HttpStatus.CONFLICT,
         description: 'Step not allowed, enrollment locked, or stale version',
+        codes: ['ENROLLMENT_STEP_NOT_ALLOWED', 'ENROLLMENT_LOCKED', 'ENROLLMENT_CHANGED'],
       },
-      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.GONE,
+        description: 'Enrollment has expired',
+        codes: ['ENROLLMENT_EXPIRED'],
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
     ],
   })
   async setReferralCode(
@@ -303,13 +427,37 @@ export class EnrollmentsController {
       schema: enrollmentStateResponseSchema,
     },
     errors: [
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
       {
         status: HttpStatus.CONFLICT,
         description:
           'Username already taken, step not allowed, enrollment locked, or stale version',
+        codes: [
+          'USERNAME_TAKEN',
+          'ENROLLMENT_STEP_NOT_ALLOWED',
+          'ENROLLMENT_LOCKED',
+          'ENROLLMENT_CHANGED',
+        ],
       },
-      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.GONE,
+        description: 'Enrollment has expired',
+        codes: ['ENROLLMENT_EXPIRED'],
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
     ],
   })
   async setUsername(
@@ -335,13 +483,31 @@ export class EnrollmentsController {
       schema: enrollmentStateResponseSchema,
     },
     errors: [
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
       {
         status: HttpStatus.CONFLICT,
         description: 'Step not allowed, enrollment locked, or stale version',
+        codes: ['ENROLLMENT_STEP_NOT_ALLOWED', 'ENROLLMENT_LOCKED', 'ENROLLMENT_CHANGED'],
       },
-      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
-      { status: HttpStatus.TOO_MANY_REQUESTS, description: 'Endpoint IP rate limit exceeded' },
+      {
+        status: HttpStatus.GONE,
+        description: 'Enrollment has expired',
+        codes: ['ENROLLMENT_EXPIRED'],
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
     ],
   })
   async setPassword(
@@ -366,15 +532,35 @@ export class EnrollmentsController {
       schema: enrollmentStateResponseSchema,
     },
     errors: [
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.BAD_REQUEST,
+        description: 'Request validation failed',
+        codes: ['VALIDATION_FAILED'],
+      },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
       {
         status: HttpStatus.CONFLICT,
         description: 'Step not allowed, enrollment locked, or stale version',
+        codes: ['ENROLLMENT_STEP_NOT_ALLOWED', 'ENROLLMENT_LOCKED', 'ENROLLMENT_CHANGED'],
       },
-      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.GONE,
+        description: 'Enrollment has expired',
+        codes: ['ENROLLMENT_EXPIRED'],
+      },
       {
         status: HttpStatus.UNPROCESSABLE_ENTITY,
         description: 'Selected occupation code is invalid or inactive',
+        codes: ['INVALID_OCCUPATION'],
+      },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
       },
     ],
   })
@@ -420,22 +606,38 @@ export class EnrollmentsController {
       {
         status: HttpStatus.BAD_REQUEST,
         description: 'Malformed publicId, non-multipart request, or missing video file',
+        codes: ['VALIDATION_FAILED', 'VIDEO_REQUIRED'],
       },
-      { status: HttpStatus.NOT_FOUND, description: 'Enrollment record not found' },
+      {
+        status: HttpStatus.NOT_FOUND,
+        description: 'Enrollment record not found',
+        codes: ['ENROLLMENT_NOT_FOUND'],
+      },
       {
         status: HttpStatus.CONFLICT,
         description: 'Step not allowed, enrollment locked, or stale version',
+        codes: ['ENROLLMENT_STEP_NOT_ALLOWED', 'ENROLLMENT_LOCKED', 'ENROLLMENT_CHANGED'],
       },
-      { status: HttpStatus.GONE, description: 'Enrollment has expired' },
+      {
+        status: HttpStatus.GONE,
+        description: 'Enrollment has expired',
+        codes: ['ENROLLMENT_EXPIRED'],
+      },
       {
         status: HttpStatus.PAYLOAD_TOO_LARGE,
         description: 'Video file exceeds the 20 MB limit',
+        codes: ['VIDEO_TOO_LARGE'],
       },
       {
         status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
         description: 'Video magic bytes are not valid MP4 or WebM',
+        codes: ['VIDEO_TYPE_NOT_ALLOWED'],
       },
-      { status: HttpStatus.TOO_MANY_REQUESTS, description: 'Endpoint IP rate limit exceeded' },
+      {
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        description: 'Endpoint IP rate limit exceeded',
+        codes: ['RATE_LIMITED'],
+      },
     ],
   })
   async uploadVideo(

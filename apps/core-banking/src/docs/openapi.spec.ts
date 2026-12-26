@@ -39,11 +39,22 @@ class DocsProbeController {
       itemId: z.uuid().meta({ description: 'Item UUID identifier' }),
     },
     response: { status: HttpStatus.OK, schema: sampleResponseSchema },
-    errors: [HttpStatus.BAD_REQUEST, HttpStatus.NOT_FOUND],
+    errors: [
+      { status: HttpStatus.BAD_REQUEST, codes: ['VALIDATION_FAILED'] },
+      { status: HttpStatus.NOT_FOUND, codes: ['ITEM_NOT_FOUND', 'ITEM_NOT_FOUND'] },
+    ],
   })
   getItem(): { transactionId: string } {
     return { transactionId: 'tx_123' };
   }
+
+  @Post('upload')
+  @ApiEndpoint({
+    summary: 'Upload probe',
+    response: { status: HttpStatus.OK },
+    errors: [{ status: HttpStatus.BAD_REQUEST, codes: ['VALIDATION_FAILED', 'VIDEO_REQUIRED'] }],
+  })
+  upload(): void {}
 
   @Post('transfer')
   @ApiEndpoint({
@@ -109,6 +120,21 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     const validationErrorSchema = enriched.components?.schemas?.[
       OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE
     ] as SchemaObject | undefined;
+    const apiErrorCodeSchema = enriched.components?.schemas?.[
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_CODE
+    ] as SchemaObject | undefined;
+    const item400Schema = (
+      itemOp?.responses['400'] as
+        { content?: { 'application/json'?: { schema?: SchemaObject } } } | undefined
+    )?.content?.['application/json']?.schema;
+    const item404Schema = (
+      itemOp?.responses['404'] as
+        { content?: { 'application/json'?: { schema?: SchemaObject } } } | undefined
+    )?.content?.['application/json']?.schema;
+    const upload400Schema = (
+      enriched.paths['/probe-docs/upload']?.post?.responses['400'] as
+        { content?: { 'application/json'?: { schema?: SchemaObject } } } | undefined
+    )?.content?.['application/json']?.schema;
     const transfer201Schema = (
       transferOp?.responses['201'] as
         { content?: { 'application/json'?: { schema?: SchemaObject } } } | undefined
@@ -117,6 +143,23 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     // Assert
     assert.ok(apiErrorSchema);
     assert.ok(validationErrorSchema);
+    assert.ok(apiErrorCodeSchema);
+    assert.deepEqual(apiErrorCodeSchema.enum, [
+      'BAD_REQUEST',
+      'INTERNAL_ERROR',
+      'ITEM_NOT_FOUND',
+      'PAYLOAD_TOO_LARGE',
+      'UNSUPPORTED_MEDIA_TYPE',
+      'VALIDATION_FAILED',
+      'VIDEO_REQUIRED',
+    ]);
+    assert.deepEqual(
+      (
+        (validationErrorSchema.properties?.error as SchemaObject | undefined)?.properties?.code as
+          SchemaObject | undefined
+      )?.enum,
+      ['VALIDATION_FAILED'],
+    );
     assert.deepEqual(apiErrorSchema.required, [
       'success',
       'statusCode',
@@ -146,6 +189,60 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     assert.equal(itemParam?.required, true);
     assert.equal(itemParam?.description, 'Item UUID identifier');
     assert.ok(itemOp?.responses['400']);
+    assert.deepEqual(item400Schema, {
+      allOf: [
+        { $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE}` },
+        {
+          type: 'object',
+          properties: {
+            error: {
+              type: 'object',
+              properties: {
+                code: { type: 'string', enum: ['VALIDATION_FAILED'] },
+              },
+              required: ['code'],
+            },
+          },
+          required: ['error'],
+        },
+      ],
+    });
+    assert.deepEqual(item404Schema, {
+      allOf: [
+        { $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}` },
+        {
+          type: 'object',
+          properties: {
+            error: {
+              type: 'object',
+              properties: {
+                code: { type: 'string', enum: ['ITEM_NOT_FOUND'] },
+              },
+              required: ['code'],
+            },
+          },
+          required: ['error'],
+        },
+      ],
+    });
+    assert.deepEqual(upload400Schema, {
+      allOf: [
+        { $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}` },
+        {
+          type: 'object',
+          properties: {
+            error: {
+              type: 'object',
+              properties: {
+                code: { type: 'string', enum: ['VALIDATION_FAILED', 'VIDEO_REQUIRED'] },
+              },
+              required: ['code'],
+            },
+          },
+          required: ['error'],
+        },
+      ],
+    });
 
     assert.equal(transferOp?.summary, 'Execute transfer');
     assert.equal(transferOp?.description, 'Transfers money between accounts.');

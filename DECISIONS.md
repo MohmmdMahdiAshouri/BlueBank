@@ -834,3 +834,82 @@ _(موضوع اتصال مالکیت/نشست برای مسیرهای `/:publicI
 - **هشدار منسوخ شدن در Storybook 12**: بیلدر Webpack در `@storybook/nextjs` لاگ deprecation برای حذف در Storybook 12 (به نفع `@storybook/nextjs-vite`) نمایش می‌دهد؛ در زمان ارتقای آینده یا پس از مهاجرت `apps/client` از Next.js به React خالص، باید میان بازنگری سیاست Vite یا مهاجرت به `@storybook/react-webpack5` تصمیم‌گیری شود.
 - **افزودن وابستگی‌های `devDependencies`**: افزودن `storybook@11.1.0` و `@storybook/nextjs@11.1.0` (با `core-js-pure: false` در `pnpm-workspace.yaml`) زمان نصب و بیلد کاتالوگ را افزایش می‌دهد.
 - **سرعت پایین‌تر بیلد Webpack نسبت به Turbopack**: بیلد ایستا (`storybook build`) کندتر از بیلد Turbopack در Next.js است و تنها به صورت مجزا (`pnpm --filter @repo/client build-storybook`) اجرا می‌شود.
+
+---
+
+## ADR 0018: یکپارچه‌سازی فرانت‌اند و بک‌اند ثبت‌نام با پکیج `@repo/contracts`، لایه API استاندارد و تعویق توکن/احراز هویت
+
+- **وضعیت**: پیشنهادی (Proposed)
+- **تاریخ**: ۲۰۲۶-۱۲-۲۶
+- **ذینفعان**: تیم‌های فرانت‌اند (`client` و `panel`)، بک‌اند (`core-banking`)، امنیت و QA
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+با تکمیل ماژول `enrollments` در `apps/core-banking` و ۱۳ صفحه ثبت‌نام (`E01` تا `E13`) در `apps/client`، اتصال واقعی فرانت‌اند به بک‌اند با چالش‌های زیر روبه‌رو است:
+
+1. **واگرایی قراردادها میان Mock و بک‌اند واقعی**: پیاده‌سازی فعلی `apps/client` بر پایه سرویس Mock نوشته شده و در مسیرها، شکل بدنه درخواست‌ها، قوانین اعتبارسنجی، سقف حجم ویدیو (۱۰ در برابر ۲۰ مگابایت) و کدهای خطا با `core-banking` هماهنگ نیست.
+2. **نبود منبع واحد تایپ‌های HTTP و کدهای خطا**: سند OpenAPI در `/openapi.json` تولید می‌شود، اما کدهای خطای دامنه‌ای (`error.code`) هر مسیر به‌صورت `enum` در آن ثبت نشده‌اند و پکیج اشتراکی قراردادها (`packages/contracts`) برای مصرف کلاینت‌ها (`client` و در آینده `panel`) وجود ندارد.
+3. **نبود لایه API اشتراکی و استاندارد**: نبود کلاینت HTTP مشترک، کلاس خطای واحد (`ApiError`) و مدیریت متمرکز خطاها باعث تکرار کد و وابستگی مستقیم صفحات به جزئیات `fetch` و `XMLHttpRequest` می‌شود.
+4. **آماده‌نبودن زیرساخت احراز هویت و توکن در این مرحله**: ماژول `AuthModule` (ADR 0014) پیش‌تر آرشیو شده و اتصال نشست/توکن ثبت‌نام به تعویق افتاده است؛ بنابراین طراحی یکپارچه‌سازی باید بدون توکن و آماده برای اتصال آینده احراز هویت انجام شود.
+5. **محدودیت تست E2E با هش `Argon2id` (ADR 0009)**: کد OTP در Redis به‌صورت متن خام ذخیره نمی‌شود، در نتیجه تست‌های E2E نمی‌توانند کد را مستقیم از Redis بخوانند.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+1. **بک‌اند به‌عنوان تنها منبع حقیقت و تغییرات محدود در `core-banking`**:
+   - تمام مسیرها، بدنه‌ها، قوانین اعتبارسنجی، ترتیب مراحل، وضعیت‌ها و کدهای خطا از `apps/core-banking` تبعیت می‌کنند.
+   - مستندسازی کدهای خطای هر مسیر به‌صورت `enum` روی فیلد `error.code` در OpenAPI از طریق توسعه دکوراتور موجود `ApiEndpoint` در `src/docs/api-endpoint.decorator.ts` (بدون تغییر مقدار هیچ کد خطای فعلی).
+   - افزودن `exposedHeaders: ['x-request-id']` به پیکربندی CORS در `src/main.ts` تا مرورگر بتواند شناسه درخواست را از هدر پاسخ (مطابق قرارداد ADR 0008 بدون افزودن `meta` به بدنه JSON) در `ApiError.requestId` بخواند.
+   - خروجی `GET /api/v1/enrollments/:publicId` فعلاً بدون تغییر و محدود به `EnrollmentState` (`{ publicId, status, currentStep, expiresAt }`) باقی می‌ماند (بدون prefill فرم‌ها از سرور).
+
+2. **پکیج اشتراکی قراردادها (`packages/contracts` با نام `@repo/contracts`)**:
+   - افزودن `packages/*` به `pnpm-workspace.yaml` و ساخت پکیج `@repo/contracts` هماهنگ با ساختار Turborepo.
+   - استفاده از `openapi-typescript` به‌عنوان `devDependency` و اسکریپت `contracts:generate` برای دریافت `/openapi.json` از بک‌اند `development` (`http://localhost:4000/openapi.json`) و تولید فایل تایپ Commit‌شده.
+   - صدور aliasهای خوانا شامل `paths`، اسکیماها (`EnrollmentState`، `EnrollmentOccupationList` و…) و union کدهای خطا برای مصرف `apps/client` (و در آینده `apps/panel`). بک‌اند این پکیج را ایمپورت نمی‌کند و `pnpm build` نیازمند اجرای بک‌اند نیست.
+
+3. **لایه API استاندارد در `apps/client` (قابل استفاده مجدد در سایر فیچرها و `panel`)**:
+   - ایجاد لایه اشتراکی مستقل از فیچر در `src/lib/api/`:
+     - `client.ts`: رپر `fetch` با `NEXT_PUBLIC_API_URL` (بدون مقدار fallback در کد)، JSON، timeout، باز کردن envelope استاندارد ADR 0008 (`success`) و خواندن `x-request-id`.
+     - `upload.ts`: آپلود استریمی/multipart با `XMLHttpRequest` دارای درصد پیشرفت (`0–100`) و `AbortSignal`.
+     - `api-error.ts`: کلاس `ApiError` شامل `{ code, status, requestId, details }` با کدهای سمت کلاینت `NETWORK`، `TIMEOUT` و `UNKNOWN`.
+     - `messages.ts`: نگاشت فارسی کدهای خطای مشترک (صفحات هرگز متن خام خطای سرور را نمایش نمی‌دهند).
+   - ایجاد لایه فیچرمحور در `src/features/<feature>/api/`: `endpoints.ts`، `query-keys.ts`، `hooks.ts`، `mappers.ts` (تبدیل شمسی ↔ میلادی) و `messages.ts` (موجود در ریشه فیچر یا انتقال/تجمیع بدون تغییر رفتار).
+   - صفحات فقط از هوک‌های TanStack Query استفاده می‌کنند؛ خطای session-lost (`ENROLLMENT_NOT_FOUND` و `ENROLLMENT_EXPIRED`) و خطای تداخل مرحله (`ENROLLMENT_STEP_NOT_ALLOWED`، `ENROLLMENT_CHANGED` و `ENROLLMENT_LOCKED`) به‌صورت متمرکز از طریق `QueryCache`/`MutationCache` و هندلر ثبت‌شده فیچر در `app-providers.tsx` مدیریت می‌شوند.
+   - همگام‌سازی کامل اسکیماهای Zod فرانت‌اند با بک‌اند (شامل سقف ۲۰ مگابایتی MP4/WebM، نام و نام خانوادگی مجزا با پشتیبانی نیم‌فاصله معتبر، تاریخ تولد میلادی با سن ۱۸–۱۲۰ به وقت تهران، `username` چهار تا سی کاراکتر بدون نقطه، `password` هشت تا شصت‌وچهار کاراکتر با حداقل یک حرف و عدد، و `referralCode` شش تا بیست کاراکتر یا `null`).
+   - نگهداری صرفاً داده‌های غیرسروری در Zustand draft (پذیرش قوانین و شماره موبایل پیش از `verify`) و ثبت `Register.defaultError = ApiError` در TanStack Query.
+
+4. **آدرس‌دهی `publicId` در URL و تعویق کامل توکن/احراز هویت**:
+   - حفظ پیشوند `/enroll` و انتقال مسیرهای پس از تایید OTP به `/enroll/[publicId]/<step>`.
+   - گارد مراحل در `enrollment-route-guard.tsx` / `steps.ts` بر پایه `currentStep` برگشتی از سرور کار می‌کند (ورود به مرحله جاری یا مراحل قبلی مجاز است؛ در غیر این صورت ریدایرکت به مسیر `currentStep`).
+   - توکن ثبت‌نام، `Authorization: Bearer`، کوکی نشست، `auth-token.ts`، `EnrollmentTokenGuard`، `ENROLLMENT_TOKEN_INVALID` و تغییر عدم ابطال توکن پس از آپلود ویدیو عمداً از دامنه این یکپارچه‌سازی حذف شده‌اند تا پس از پیاده‌سازی فیچر احراز هویت (ADR 0014) به این لایه متصل شوند.
+
+5. **حذف سرویس Mock و حفظ Fixtureهای طراحی**:
+   - حذف `mock-enrollment-service.ts`، `http-enrollment-service.ts`، اینترفیس `EnrollmentService`، سوئیچ `api/index.ts` و متغیر `NEXT_PUBLIC_ENROLLMENT_SERVICE`.
+   - حفظ `?fixture=` در `dev/fixtures.ts` و Storybook با بازنویسی داده‌ها بر اساس شکل واقعی پاسخ‌های بک‌اند (ابزار طراحی dev-only، نه Mock شبکه).
+
+6. **استراتژی تست E2E با حفظ `ADR 0009`**:
+   - اجرای مسیر موفق روی بک‌اند واقعی (PostgreSQL 18، Redis و Silo از `compose.yaml`) و شبیه‌سازی خطاهای غیردeterministic (قطعی شبکه، `500`، Rate Limit) با `page.route` در Playwright.
+   - بدون تغییر ADR 0009 و بدون ذخیره OTP خام در Redis؛ تست E2E کد OTP را در محیط `development` از لاگ `debug` بک‌اند (`Enrollment OTP for <phone>: <otp>`) می‌خواند.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **قرارداد کاملاً Type-Safe بین بک‌اند و کلاینت‌ها**: تغییرات بک‌اند پس از اجرای `contracts:generate` در مرحله `typecheck` بلافاصله در `apps/client` (و در آینده `apps/panel`) کشف می‌شوند.
+- **بیلد مستقل و کش‌پذیر در Turborepo**: فایل تولیدشده Commit می‌شود؛ پس `pnpm build` نیازی به اجرای زنده بک‌اند ندارد.
+- **آمادگی کامل برای اتصال احراز هویت آینده**: تفکیک `src/lib/api/` و `publicId` در URL اجازه می‌دهد در فاز Auth تنها هدر/کوکی نشست، `auth-token.ts` و کد `401` به همین لایه افزوده شوند.
+- **حفظ امنیت Redis (ADR 0009)**: هیچ سازوکار plaintext برای OTP به Redis اضافه نمی‌شود.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **افزوده شدن وابستگی `openapi-typescript`** به `devDependencies` در پکیج جدید `@repo/contracts`.
+- **عدم prefill فرم‌ها از سرور در بازگشت به مراحل قبل**: تا زمانی که `GET :publicId` صرفاً `EnrollmentState` برمی‌گرداند، فیلدهای ذخیره‌شده از سرور بازیابی نمی‌شوند.
+- **نیاز به بازآوری دستی قرارداد پس از تغییرات API**: هر تغییر در روت‌ها یا DTOهای `core-banking` نیازمند اجرای `contracts:generate` در محیط توسعه است.
+- **وابستگی موقت E2E به لاگ `development` بک‌اند**: در صورت تغییر فرمت پیام لاگ `debug` در `enrollments.service.ts`، هلپر تست E2E هم باید هماهنگ شود.
+- **نبود کنترل مالکیت (`BOLA/IDOR`) روی `/:publicId/*`** تا زمان اتصال ماژول احراز هویت.
+- **مستندسازی تفاوت طراحی صفحه نام و نام خانوادگی (`E06`)**: طرح فعلی یک فیلد دارد و با دو فیلد `firstName` و `lastName` بک‌اند تفاوت دارد.

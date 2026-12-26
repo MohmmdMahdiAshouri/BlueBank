@@ -28,7 +28,13 @@ export class HealthController {
       description: 'Service and database are healthy',
       schema: healthResponseSchema,
     },
-    errors: [HttpStatus.SERVICE_UNAVAILABLE],
+    errors: [
+      {
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        description: 'Service or database is unavailable',
+        codes: ['DATABASE_UNAVAILABLE'],
+      },
+    ],
   })
   async check(): Promise<HealthResponse> {
     const isDatabaseHealthy = await this.databaseService.checkHealth();
