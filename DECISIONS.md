@@ -738,7 +738,6 @@
 - **افزوده شدن وابستگی‌های `@fastify/multipart`، `@aws-sdk/client-s3`، `@aws-sdk/lib-storage` و `uuid`**: نیازمند پایش دوره‌ای امنیتی.
 - **باقی ماندن آبجکت‌های یتیم ناشی از Crash سخت پروسه**: پاک‌سازی آبجکت‌های رهاشده در اثر سقوط ناگهانی سرور خارج از محدوده این فاز بوده و از طریق Lifecycle Policy باکت در زیرساخت مدیریت می‌شود.
 
-
 ---
 
 ## ADR 0016: مقاوم‌سازی هم‌زمانی چالش OTP، پایداری انقضای تنبل و سخت‌گیری قرارداد ورودی/رسانه در `EnrollmentsModule`
@@ -755,12 +754,12 @@
 2. **نقص اعتبارسنجی استریم ویدیو و خطر Hang در آپلود multipart ناقص:** بررسی `ftyp` فقط با ۸ بایت باعث پذیرش فایل‌های جعلی (مانند `AAAAftyp`) می‌شد و نبود بررسی `fileStream.errored` / `fileStream.destroyed` در `prepareVideoStream` باعث قفل شدن همیشگی درخواست در آپلودهای multipart ناقص (شروع‌شده با هدر معتبر بدون boundary پایانی) می‌گردید. همچنین پاسخ `413` روی استریم chunked بدون `Connection: close` می‌توانست shutdown سرور را معطل نگه دارد.
 3. **ناهماهنگی‌های دامنه و قرارداد API فارسی:** رد شدن نام‌های معتبر فارسی دارای نیم‌فاصله (`\u200c`)، نبود سقف سنی در `birthDate`، عدم ماندگاری وضعیت `EXPIRED` در دیتابیس روی گام‌های متنی، پذیرش `Content-Type: text/plain` توسط parser پیش‌فرض Fastify (برگشت `400` به‌جای `415`) و انگلیسی بودن پیام‌های سطح بالای `GlobalExceptionFilter` و `FASTIFY_CLIENT_ERRORS`.
 
-*(موضوع اتصال مالکیت/نشست برای مسیرهای `/:publicId/*` جهت پوشش BOLA/IDOR عمداً از دامنه این ADR خارج بوده و در چارچوب `AuthModule` / ADR 0014 پیاده‌سازی خواهد شد.)*
+_(موضوع اتصال مالکیت/نشست برای مسیرهای `/:publicId/*` جهت پوشش BOLA/IDOR عمداً از دامنه این ADR خارج بوده و در چارچوب `AuthModule` / ADR 0014 پیاده‌سازی خواهد شد.)_
 
 ### ۲. تصمیم و راهکار (Decision & Solution)
 
 1. **جداسازی کامل In-Flight Concurrency از شکست‌های قطعی OTP و بازیابی امن باقیمانده TTL:**
-   - افزودن کلید مجزای `verifyInflightKey` (`TTL = 30s`) در `otp-challenge.redis-scripts.ts` و `enrollment-challenge.crypto.ts` به‌طوری‌که سقف موازی ۵ درخواست برای مهار CPU/RAM DoS همچنان حفظ شود، اما تنها شکست‌های *تأییدشده* پس از Argon2id وارد `verifyHourlyKey` شده و حق حذف `challengeKey` داشته باشند.
+   - افزودن کلید مجزای `verifyInflightKey` (`TTL = 30s`) در `otp-challenge.redis-scripts.ts` و `enrollment-challenge.crypto.ts` به‌طوری‌که سقف موازی ۵ درخواست برای مهار CPU/RAM DoS همچنان حفظ شود، اما تنها شکست‌های _تأییدشده_ پس از Argon2id وارد `verifyHourlyKey` شده و حق حذف `challengeKey` داشته باشند.
    - بازگرداندن `PTTL` باقیمانده از `CONSUME_OTP_CHALLENGE_LUA` و افزودن `RESTORE_OTP_CHALLENGE_LUA` (`SET ... PX <pttl> NX`) برای بازیابی امن OTP در خطاهای غیرمنتظره PostgreSQL (بدون بازنویسی چالش جدیدتر) و نگاشت `UniqueConstraintViolationException` روی `enrollments_phone_number_active_unique` به `409 ENROLLMENT_ALREADY_ACTIVE`.
 2. **سخت‌گیری هدر MP4 و پیشگیری از Hang در استریم ویدیو:**
    - الزام به حداقل `16` بایت هدر ISO BMFF `ftyp`، کنترل بازه `boxSize` (`16..4096`) و لیست سفید `majorBrand` در `video-stream.util.ts`.
@@ -786,3 +785,52 @@
 - احتمال رد شدن فایل‌های ویدیویی غیرمتعارف با `majorBrand` خارج از لیست سفید؛ در صورت نیاز مشتریان واقعی باید برندهای جدید آگاهانه اضافه شوند.
 - نیاز به به‌روزرسانی کلاینت/تست‌هایی که قبلاً متن انگلیسی `"Validation failed"`، `"Invalid JSON request body"` یا `"Server error occurred"` را چک می‌کردند (معیار اصلی کلاینت باید `error.code` باشد).
 - عدم تغییر رفتار BOLA/IDOR روی `/:publicId/*` تا زمان اتصال مجوزدهی در ماژول احراز هویت.
+
+---
+
+## ADR 0017: جایگزینی صفحه موقت `/dev/components` با Storybook 11 مبتنی بر Webpack 5 (`@storybook/nextjs`) در `apps/client`
+
+- **وضعیت**: پذیرفته‌شده (Accepted)
+- **تاریخ**: ۲۰۲۶-۱۲-۲۶
+- **ذینفعان**: تیم فرانت‌اند (`@repo/client`)، تیم طراحی/UI، تیم آموزشی
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+در فاز ۱ راه‌اندازی `apps/client`، برای بررسی توکن‌های طراحی، تایپوگرافی فارسی و کامپوننت‌های پایه (`src/components/ui/`) یک مسیر موقت داخلی به نام `/dev/components` ساخته شده بود. با پیشروی پروژه و تکمیل ۱۳ صفحه ثبت‌نام (`E01` تا `E13`)، این رویکرد محدودیت‌های زیر را ایجاد می‌کرد:
+
+1. **آلودگی مسیرهای اپلیکیشن و ریسک نشت به پروداکشن**: نگهداری ابزار مستندسازی و نمایش کامپوننت‌ها داخل `src/app/dev/**` نیازمند گاردهای محیطی (`isFixturesEnabled`) و حذف دستی در آینده بود و مرز بین اپلیکیشن نهایی و کاتالوگ طراحی را مبهم می‌کرد.
+2. **نبود تعامل ایزوله و کنترل‌های زنده**: صفحه ایستا فاقد تغییر زنده پراپ‌ها (Controls)، جابه‌جایی سریع تم روشن/تاریک، تغییر Viewport (موبایل `390×844` در برابر دسکتاپ `1280×800`) و ایزوله‌سازی هر کامپوننت و وضعیت (`state`) بود.
+3. **محدودیت سیاست عدم استفاده از Vite/Vitest در `apps/client`**: مطابق تصمیم معماری پروژه (`apps/client/AGENTS.md`)، استفاده از `vite` و `vitest` در `apps/client` مجاز نیست (مخصوص `apps/panel`)؛ بنابراین استفاده از `@storybook/nextjs-vite` رد شد و راهکار کاتالوگ باید با اکوسیستم Webpack 5 / Next.js سازگار می‌ماند.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+تصمیم گرفته شد صفحه موقت `/dev/components` به‌طور کامل حذف شود و **Storybook 11 (`storybook@11.1.0` + `@storybook/nextjs@11.1.0` مبتنی بر Webpack 5)** به عنوان محیط رسمی کاتالوگ کامپوننت‌ها و صفحات در `apps/client` جایگزین گردد:
+
+1. **حذف کامل مسیر توسعه داخلی**: فایل‌های `apps/client/src/app/dev/components/page.tsx` و `apps/client/src/components/dev/components-showcase.tsx` حذف شدند تا مسیر `/dev/components` در بیلد پروداکشن نیز `404` برگرداند.
+2. **پیکربندی ایزوله و منطبق با RTL و تم روشن/تاریک**:
+   - فایل‌های `apps/client/.storybook/main.ts` (`framework: '@storybook/nextjs'`، غیرفعال‌سازی تله‌متری و مانت فونت `Vazirmatn-Variable.woff2` از طریق `staticDirs`) و `apps/client/.storybook/preview.tsx` (اتصال `AppProviders`، نوار ابزار `light`/`dark` متصل به `next-themes`، `dir="rtl" lang="fa"` و Viewportهای `mobile390` و `desktop1280`) ایجاد شدند.
+   - فایل قفل تولیدشده توسط Storybook 11 (`apps/client/.storybook/storybook.lock`) برای تکرارپذیری محیط نگهداری می‌شود.
+3. **ساختار تفکیک‌شده Storyها**:
+   - Storyهای توکن‌ها، تایپوگرافی، آیکون‌ها و کامپوننت‌های پایه در `apps/client/src/stories/` قرار می‌گیرند.
+   - Storyهای کامل فیچر ثبت‌نام (`E01` تا `E13` و تمامی `fixture`های آن) بدون اختلاط با کد کامپوننت‌ها، در پوشه اختصاصی `apps/client/src/features/enrollment/stories/` نگهداری می‌شوند و با `NEXT_PUBLIC_FIXTURES=1` در اسکریپت‌های `storybook` و `build-storybook` به‌صورت قطعی (deterministic) اجرا می‌گردند.
+4. **یکپارچه‌سازی با مونوریپو**: اسکریپت‌های `storybook` و `build-storybook` به `apps/client/package.json`، تسک‌های متناظر به `turbo.json`، پوشه خروجی `storybook-static/` به `.gitignore` و قوانین ESLint افزوده شدند و در `pnpm-workspace.yaml` بیلد اسکریپت `core-js-pure` با `false` قفل شد.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **کاتالوگ زنده و ایزوله**: بررسی مستقل هر کامپوننت و تمام وضعیت‌های صفحات `enrollment` در هر دو تم روشن/تاریک و اندازه‌های موبایل/دسکتاپ بدون راه‌اندازی جریان کامل اپلیکیشن.
+- **پاک ماندن روت‌های پروداکشن**: حذف کامل `src/app/dev/**` و حفظ سادگی ساختار CSR-only اپلیکیشن.
+- **حفظ مرز قابل حمل بودن React و سیاست عدم استفاده از Vite**: عدم افزودن `vite`/`vitest` به `apps/client` و ایزوله ماندن منطق صفحات از کدهای Storybook.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **هشدار منسوخ شدن در Storybook 12**: بیلدر Webpack در `@storybook/nextjs` لاگ deprecation برای حذف در Storybook 12 (به نفع `@storybook/nextjs-vite`) نمایش می‌دهد؛ در زمان ارتقای آینده یا پس از مهاجرت `apps/client` از Next.js به React خالص، باید میان بازنگری سیاست Vite یا مهاجرت به `@storybook/react-webpack5` تصمیم‌گیری شود.
+- **افزودن وابستگی‌های `devDependencies`**: افزودن `storybook@11.1.0` و `@storybook/nextjs@11.1.0` (با `core-js-pure: false` در `pnpm-workspace.yaml`) زمان نصب و بیلد کاتالوگ را افزایش می‌دهد.
+- **سرعت پایین‌تر بیلد Webpack نسبت به Turbopack**: بیلد ایستا (`storybook build`) کندتر از بیلد Turbopack در Next.js است و تنها به صورت مجزا (`pnpm --filter @repo/client build-storybook`) اجرا می‌شود.
