@@ -52,7 +52,7 @@ export function OtpInput({
 
   const normalized = extractDigits(value, length);
   const activeIndex = Math.min(normalized.length, length - 1);
-  const showActive = !disabled && (isFocused || forceActive);
+  const showActive = forceActive || (!disabled && isFocused);
 
   function handleChange(rawValue: string) {
     const next = extractDigits(rawValue, length);

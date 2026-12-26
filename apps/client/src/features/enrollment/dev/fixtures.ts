@@ -238,7 +238,6 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
     id: 'E09-username-invalid',
     draft: IDENTITY_DRAFT,
     initialInput: FIXTURE_TEST_DATA.usernameInvalid,
-    touched: true,
   },
   'E09-username-taken': {
     id: 'E09-username-taken',

@@ -2,6 +2,19 @@
 
 This app (`@repo/client`) is a **strictly Client-Side Rendered (CSR)** Persian RTL enrollment teaching template designed to be **portable to plain React** (with zero Next.js server lock-in).
 
+## Stack & Folder Map
+
+- **Stack:** Next.js 16 (App Router, CSR-only), React 19, TypeScript 6, Tailwind CSS 4 (`globals.css`), `radix-ui`, `vaul`, `lucide-react`, `cva`, `next-themes`, `zod` 4, `react-hook-form`, `@persian-tools/persian-tools`, `@tanstack/react-query`, `zustand`, `node:test`, `@playwright/test`.
+- **Folders:**
+  - `src/app/` — thin route wrappers (`/` + `/enroll/*` + `/dev/components`) and `globals.css`.
+  - `src/assets/fonts/` — isolated `Vazirmatn` variable font adapter.
+  - `src/config/brand.ts` — neutral brand config backed by `src/env.ts`.
+  - `src/lib/` — `cn`, `digits`, `jalali`, `navigation` (single router adapter), `video-capture-config`.
+  - `src/components/` — `ui/` (`cva` primitives), `brand/`, `layout/`, `providers/`, `dev/`.
+  - `src/features/enrollment/` — `api/` (service boundary + mock + HTTP stub + TanStack Query hooks), `schemas/` (Zod + `node:test`), `store/` (`zustand` `sessionStorage`), `data/jobs.ts`, `messages.ts`, `dev/fixtures.ts`, `components/`.
+  - `e2e/` — Playwright tests (`mobile-light`, `mobile-dark`).
+  - `docs/design-system.md` — tokens, typography, spacing, radii, component variants, contrast notes.
+
 ## Mandatory Architecture Constraints
 
 1. **CSR-Only (No SSR / No SSG Data / No Server Features)**
@@ -26,5 +39,14 @@ This app (`@repo/client`) is a **strictly Client-Side Rendered (CSR)** Persian R
    - Never read or modify `apps/core-banking/**` or `apps/backend/**`.
    - Tokens only (`src/app/globals.css`), `cva` variants for UI primitives, logical RTL Tailwind classes (`ps-`, `pe-`, `ms-`, `me-`, `start-`, `end-`, `text-start`, `text-end`), no physical `left`/`right` utilities.
    - All brand strings come strictly from `src/config/brand.ts` (backed by `src/env.ts`). Wrap wordmarks with `data-brand-wordmark` and inline brand names with `<span data-brand-text>`.
+   - All API calls go through `EnrollmentService` (`src/features/enrollment/api/`); every screen state has a fixture in `dev/fixtures.ts`.
    - Never read `process.env` directly outside `src/env.ts`.
    - All tests follow the **AAA (Arrange, Act, Assert)** pattern; all functions follow **Guard Clauses & Happy Path Last**.
+
+## How to Measure
+
+```bash
+NEXT_PUBLIC_FIXTURES=1 pnpm --filter @repo/client build
+NEXT_PUBLIC_FIXTURES=1 pnpm --filter @repo/client start
+pnpm design:score   # writes .design-diff/SCOREBOARD.md
+```

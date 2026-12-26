@@ -49,11 +49,20 @@ export function StepList({ items, className }: StepListProps) {
         const isLast = index === items.length - 1;
 
         return (
-          <li key={item.id} className="relative flex gap-3 pb-6 last:pb-0">
+          <li
+            key={item.id}
+            className={cn('relative flex gap-3 last:pb-0', item.description ? 'pb-6' : 'pb-4')}
+          >
             <div className="relative flex w-4 shrink-0 flex-col items-center">
               <span aria-hidden="true" className={stepDotVariants({ status: item.status })} />
               {!isLast ? (
-                <span aria-hidden="true" className="absolute top-3 -bottom-6 w-px bg-border" />
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'absolute top-3 w-px bg-border',
+                    item.description ? '-bottom-6' : '-bottom-4',
+                  )}
+                />
               ) : null}
             </div>
 

@@ -29,6 +29,8 @@ export default [
       ...hooksPlugin.configs.recommended.rules,
       'react/react-in-jsx-scope': 'off',
       'react/prop-types': 'off',
+      // Portable React CSR architecture intentionally uses plain <img> for static local assets.
+      '@next/next/no-img-element': 'off',
     },
     settings: {
       react: {
