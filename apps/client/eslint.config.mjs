@@ -40,6 +40,13 @@ export default [
   },
   prettier,
   {
-    ignores: ['node_modules/**', 'dist/**', '.turbo/**', '.next/**', 'next-env.d.ts'],
+    ignores: [
+      'node_modules/**',
+      'dist/**',
+      '.turbo/**',
+      '.next/**',
+      'next-env.d.ts',
+      'storybook-static/**',
+    ],
   },
 ];

@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
     "test:e2e": "playwright test",
-    "clean": "rm -rf .next out playwright-report test-results"
+    "storybook": "NEXT_PUBLIC_FIXTURES=1 storybook dev -p 6006 --no-open",
+    "build-storybook": "NEXT_PUBLIC_FIXTURES=1 storybook build",
+    "clean": "rm -rf .next out playwright-report test-results storybook-static"
   },
   "dependencies": {
     "@hookform/resolvers": "7.0.27",
@@ -36,6 +38,7 @@
     "@eslint/js": "^10.0.1",
     "@next/eslint-plugin-next": "^16.4.6",
     "@playwright/test": "1.66.1",
+    "@storybook/nextjs": "11.1.0",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
@@ -46,6 +49,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",
     "shadcn": "4.24.1",
+    "storybook": "11.1.0",
     "tailwindcss": "4.3.5",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.73.0"

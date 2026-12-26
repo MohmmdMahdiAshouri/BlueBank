@@ -4,14 +4,16 @@ This app (`@repo/client`) is a **strictly Client-Side Rendered (CSR)** Persian R
 
 ## Stack & Folder Map
 
-- **Stack:** Next.js 16 (App Router, CSR-only), React 19, TypeScript 6, Tailwind CSS 4 (`globals.css`), `radix-ui`, `vaul`, `lucide-react`, `cva`, `next-themes`, `zod` 4, `react-hook-form`, `@persian-tools/persian-tools`, `@tanstack/react-query`, `zustand`, `node:test`, `@playwright/test`.
+- **Stack:** Next.js 16 (App Router, CSR-only), React 19, TypeScript 6, Tailwind CSS 4 (`globals.css`), `radix-ui`, `vaul`, `lucide-react`, `cva`, `next-themes`, `zod` 4, `react-hook-form`, `@persian-tools/persian-tools`, `@tanstack/react-query`, `zustand`, `node:test`, `@playwright/test`, `storybook` + `@storybook/nextjs` (Webpack 5).
 - **Folders:**
-  - `src/app/` — thin route wrappers (`/` + `/enroll/*` + `/dev/components`) and `globals.css`.
+  - `src/app/` — thin route wrappers (`/` + `/enroll/*`) and `globals.css`.
+  - `.storybook/` — Storybook config (Webpack 5, RTL Persian wrapper, light/dark toolbar switcher).
+  - `src/stories/` — Storybook stories for design tokens, typography, icons, and all UI primitives.
   - `src/assets/fonts/` — isolated `Vazirmatn` variable font adapter.
   - `src/config/brand.ts` — neutral brand config backed by `src/env.ts`.
   - `src/lib/` — `cn`, `digits`, `jalali`, `navigation` (single router adapter), `video-capture-config`.
-  - `src/components/` — `ui/` (`cva` primitives), `brand/`, `layout/`, `providers/`, `dev/`.
-  - `src/features/enrollment/` — `api/` (service boundary + mock + HTTP stub + TanStack Query hooks), `schemas/` (Zod + `node:test`), `store/` (`zustand` `sessionStorage`), `data/jobs.ts`, `messages.ts`, `dev/fixtures.ts`, `components/`.
+  - `src/components/` — `ui/` (`cva` primitives), `brand/`, `layout/`, `providers/`.
+  - `src/features/enrollment/` — `api/` (service boundary + mock + HTTP stub + TanStack Query hooks), `schemas/` (Zod + `node:test`), `store/` (`zustand` `sessionStorage`), `data/jobs.ts`, `messages.ts`, `dev/fixtures.ts`, `components/`, `stories/` (all `E01`–`E13` enrollment stories kept separate from `components/`).
   - `e2e/` — Playwright tests (`mobile-light`, `mobile-dark`).
   - `docs/design-system.md` — tokens, typography, spacing, radii, component variants, contrast notes.
 
@@ -43,10 +45,12 @@ This app (`@repo/client`) is a **strictly Client-Side Rendered (CSR)** Persian R
    - Never read `process.env` directly outside `src/env.ts`.
    - All tests follow the **AAA (Arrange, Act, Assert)** pattern; all functions follow **Guard Clauses & Happy Path Last**.
 
-## How to Measure
+## How to Preview & Measure
 
 ```bash
+pnpm --filter @repo/client storybook       # component catalog on http://localhost:6006
+pnpm --filter @repo/client build-storybook # static Storybook build (storybook-static/)
 NEXT_PUBLIC_FIXTURES=1 pnpm --filter @repo/client build
 NEXT_PUBLIC_FIXTURES=1 pnpm --filter @repo/client start
-pnpm design:score   # writes .design-diff/SCOREBOARD.md
+pnpm design:score                          # writes .design-diff/SCOREBOARD.md
 ```

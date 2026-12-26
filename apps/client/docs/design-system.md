@@ -2,7 +2,7 @@
 
 CSS-first Tailwind v4 design system supporting RTL Persian (`lang="fa" dir="rtl"`) in **light** and **dark** themes via `next-themes` (`attribute="class"`, `storageKey="theme"`, `defaultTheme="system"`).
 
-Source of truth: [globals.css](../src/app/globals.css) (verified against `design/tokens/tokens.computed.json`).
+Source of truth: [globals.css](../src/app/globals.css) (verified against `design/tokens/tokens.computed.json`). Interactive preview lives in **Storybook** (`pnpm --filter @repo/client storybook`, port `6006`, using `@storybook/nextjs` / Webpack 5), with UI stories in `src/stories/` and enrollment screen stories (`E01`–`E13`) isolated in `src/features/enrollment/stories/`.
 
 ## 1. Color Tokens
 

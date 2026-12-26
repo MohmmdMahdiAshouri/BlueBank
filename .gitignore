@@ -39,3 +39,4 @@ reviews
 # Design tooling outputs
 .design-diff/
 .playwright-mcp/
+storybook-static/
