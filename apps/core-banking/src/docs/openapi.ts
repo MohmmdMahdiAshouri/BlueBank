@@ -252,7 +252,55 @@ function attachSharedResponseDefaults(operation: OperationObject): void {
   }
 }
 
+const DEFINITIONS_REF_PREFIX = '#/definitions/';
+const COMPONENT_SCHEMAS_REF_PREFIX = '#/components/schemas/';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function hoistInlineDefinitions(
+  node: unknown,
+  componentSchemas: Record<string, SchemaObject | ReferenceObject>,
+): void {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      hoistInlineDefinitions(item, componentSchemas);
+    }
+    return;
+  }
+
+  if (!isPlainRecord(node)) {
+    return;
+  }
+
+  if (isPlainRecord(node.definitions)) {
+    for (const [name, definition] of Object.entries(node.definitions)) {
+      hoistInlineDefinitions(definition, componentSchemas);
+      if (!(name in componentSchemas) && isPlainRecord(definition)) {
+        componentSchemas[name] = definition as SchemaObject | ReferenceObject;
+      }
+    }
+    delete node.definitions;
+  }
+
+  if (typeof node.$ref === 'string' && node.$ref.startsWith(DEFINITIONS_REF_PREFIX)) {
+    node.$ref = `${COMPONENT_SCHEMAS_REF_PREFIX}${node.$ref.slice(DEFINITIONS_REF_PREFIX.length)}`;
+  }
+
+  for (const value of Object.values(node)) {
+    hoistInlineDefinitions(value, componentSchemas);
+  }
+}
+
 export function enrichOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
+  document.components ??= {};
+  const componentSchemas: Record<string, SchemaObject | ReferenceObject> = {
+    ...(document.components.schemas ?? {}),
+  };
+  hoistInlineDefinitions(document.paths, componentSchemas);
+  hoistInlineDefinitions(componentSchemas, componentSchemas);
+
   for (const pathItem of Object.values(document.paths) as PathItemObject[]) {
     for (const method of HTTP_METHODS) {
       const operation = pathItem[method];
@@ -264,7 +312,6 @@ export function enrichOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
 
   const allErrorCodes = collectApiErrorCodes(document);
 
-  document.components ??= {};
   document.components.schemas = {
     [OPENAPI_COMPONENT_SCHEMAS.API_ERROR_CODE]: {
       type: 'string',
@@ -286,7 +333,7 @@ export function enrichOpenApiDocument(document: OpenAPIObject): OpenAPIObject {
       },
       requireDetails: true,
     }),
-    ...document.components.schemas,
+    ...componentSchemas,
   };
 
   return document;

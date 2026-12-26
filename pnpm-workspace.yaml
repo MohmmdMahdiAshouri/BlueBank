@@ -1,5 +1,6 @@
 packages:
   - 'apps/*'
+  - 'packages/*'
 allowBuilds:
   '@scarf/scarf': false
   '@swc/core': true

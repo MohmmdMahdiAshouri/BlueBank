@@ -4,3 +4,4 @@ dist
 .turbo
 build
 pnpm-lock.yaml
+packages/contracts/src/generated

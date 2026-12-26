@@ -149,6 +149,13 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.equal(spec.info.title, 'BlueBank Core Banking API');
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]);
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE]);
+    assert.ok(spec.components?.schemas?.EnrollmentState);
+    assert.ok(spec.components?.schemas?.EnrollmentOccupationList);
+    assert.deepEqual(
+      (verify200?.content?.['application/json']?.schema as SchemaObject | undefined)?.properties
+        ?.data,
+      { $ref: '#/components/schemas/EnrollmentState' },
+    );
     assert.deepEqual(
       (spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_CODE] as SchemaObject)?.enum,
       [

@@ -18,9 +18,11 @@ const sampleRequestSchema = z.object({
   amount: z.coerce.number().int().positive().meta({ example: 1000 }),
 });
 
-const sampleResponseSchema = z.object({
-  transactionId: z.string().meta({ example: 'tx_123' }),
-});
+const sampleResponseSchema = z
+  .object({
+    transactionId: z.string().meta({ example: 'tx_123' }),
+  })
+  .meta({ id: 'SampleTransaction' });
 
 @Controller('probe-docs')
 class DocsProbeController {
@@ -248,7 +250,10 @@ describe('OpenAPI enrichment and @ApiEndpoint decorator', () => {
     assert.equal(transferOp?.description, 'Transfers money between accounts.');
     assert.equal(transferOp?.deprecated, true);
     assert.ok(transferOp?.requestBody);
-    assert.ok(transfer201Schema?.properties?.data);
+    assert.deepEqual(transfer201Schema?.properties?.data, {
+      $ref: '#/components/schemas/SampleTransaction',
+    });
+    assert.ok(enriched.components?.schemas?.SampleTransaction);
     assert.equal(
       (transfer201Schema?.properties?.message as SchemaObject | undefined)?.example,
       'Transfer executed successfully',
