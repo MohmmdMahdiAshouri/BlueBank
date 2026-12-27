@@ -17,7 +17,7 @@ const booleanFlagSchema = z
 const ClientEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
-  NEXT_PUBLIC_API_URL: z.string().url().default('http://localhost:4000'),
+  NEXT_PUBLIC_API_URL: z.url(),
   NEXT_PUBLIC_ENROLLMENT_SERVICE: z.enum(['mock', 'http']).default('mock'),
   NEXT_PUBLIC_FIXTURES: booleanFlagSchema,
   NEXT_PUBLIC_BRAND_APP_NAME: z.string().min(1).default('نئوبانک نمونه'),
