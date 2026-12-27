@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import type { EnrollmentScenario } from '../api/types';
 import { StatusScreen } from '../components/status-screen';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import { FIXTURE_TEST_DATA, type StatusFixturePhase } from '../dev/fixtures';
 import {
   COMMON_BASE_ARG_TYPES,
@@ -90,30 +91,45 @@ type Story = StoryObj<StatusStoryArgs>;
 
 export const Loading: Story = {
   name: 'E13-status-loading',
-  parameters: createEnrollmentStoryParameters('E13-status-loading', '/enroll/status'),
+  parameters: createEnrollmentStoryParameters(
+    'E13-status-loading',
+    `/enroll/${FIXTURE_PUBLIC_ID}/status`,
+  ),
   args: { statusPhase: 'loading' },
 };
 
 export const Pending: Story = {
   name: 'E13-status-pending',
-  parameters: createEnrollmentStoryParameters('E13-status-pending', '/enroll/status'),
+  parameters: createEnrollmentStoryParameters(
+    'E13-status-pending',
+    `/enroll/${FIXTURE_PUBLIC_ID}/status`,
+  ),
   args: { statusPhase: 'pending' },
 };
 
 export const Approved: Story = {
   name: 'E13-status-approved',
-  parameters: createEnrollmentStoryParameters('E13-status-approved', '/enroll/status'),
+  parameters: createEnrollmentStoryParameters(
+    'E13-status-approved',
+    `/enroll/${FIXTURE_PUBLIC_ID}/status`,
+  ),
   args: { statusPhase: 'approved' },
 };
 
 export const Rejected: Story = {
   name: 'E13-status-rejected',
-  parameters: createEnrollmentStoryParameters('E13-status-rejected', '/enroll/status'),
+  parameters: createEnrollmentStoryParameters(
+    'E13-status-rejected',
+    `/enroll/${FIXTURE_PUBLIC_ID}/status`,
+  ),
   args: { statusPhase: 'rejected' },
 };
 
 export const ErrorDialog: Story = {
   name: 'E13-status-error',
-  parameters: createEnrollmentStoryParameters('E13-status-error', '/enroll/status'),
+  parameters: createEnrollmentStoryParameters(
+    'E13-status-error',
+    `/enroll/${FIXTURE_PUBLIC_ID}/status`,
+  ),
   args: { statusPhase: 'error', errorCode: 'Network' },
 };

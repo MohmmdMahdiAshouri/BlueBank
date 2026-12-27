@@ -1,14 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import { ReferralScreen } from '../components/referral-screen';
 import { FIXTURE_TEST_DATA } from '../dev/fixtures';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import {
   COMMON_BASE_ARG_TYPES,
   createEnrollmentStoryParameters,
   EnrollmentFixtureFrame,
   ERROR_CODE_ARG_TYPE,
-  errorCodeToScenario,
   getFixtureDraft,
-  toErrorCode,
+  toApiErrorCode,
   type EnrollmentErrorControl,
   type FrameWidthOption,
 } from './enrollment-story-helpers';
@@ -45,8 +45,7 @@ const meta: Meta<ReferralStoryArgs> = {
         initialInput: args.initialInput,
         touched: args.touched,
         isPending: args.isPending,
-        errorCode: toErrorCode(args.errorCode),
-        scenario: errorCodeToScenario(args.errorCode),
+        apiErrorCode: toApiErrorCode(args.errorCode),
       }}
       frameWidth={args.frameWidth}
     >
@@ -60,29 +59,44 @@ type Story = StoryObj<ReferralStoryArgs>;
 
 export const Default: Story = {
   name: 'E08-referral',
-  parameters: createEnrollmentStoryParameters('E08-referral', '/enroll/referral'),
+  parameters: createEnrollmentStoryParameters(
+    'E08-referral',
+    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
+  ),
 };
 
 export const Filled: Story = {
   name: 'E08-referral-filled',
-  parameters: createEnrollmentStoryParameters('E08-referral-filled', '/enroll/referral'),
+  parameters: createEnrollmentStoryParameters(
+    'E08-referral-filled',
+    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
+  ),
   args: { initialInput: FIXTURE_TEST_DATA.referralValid },
 };
 
 export const Saving: Story = {
   name: 'E08-referral-saving',
-  parameters: createEnrollmentStoryParameters('E08-referral-saving', '/enroll/referral'),
+  parameters: createEnrollmentStoryParameters(
+    'E08-referral-saving',
+    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
+  ),
   args: { initialInput: FIXTURE_TEST_DATA.referralValid, isPending: true },
 };
 
-export const UnknownCodeError: Story = {
+export const InvalidCodeError: Story = {
   name: 'E08-referral-error',
-  parameters: createEnrollmentStoryParameters('E08-referral-error', '/enroll/referral'),
-  args: { initialInput: FIXTURE_TEST_DATA.referralUnknown, errorCode: 'ReferralUnknown' },
+  parameters: createEnrollmentStoryParameters(
+    'E08-referral-error',
+    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
+  ),
+  args: { initialInput: FIXTURE_TEST_DATA.referralInvalid, touched: true, errorCode: 'Unknown' },
 };
 
 export const ValidationError: Story = {
   name: 'E08-referral-validation-error',
-  parameters: createEnrollmentStoryParameters('E08-referral-validation-error', '/enroll/referral'),
+  parameters: createEnrollmentStoryParameters(
+    'E08-referral-validation-error',
+    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
+  ),
   args: { initialInput: '', touched: true, errorCode: 'Unknown' },
 };

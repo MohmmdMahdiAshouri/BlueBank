@@ -12,13 +12,16 @@ import { useCheckUsername } from '../api/hooks';
 import { EnrollmentError } from '../api/types';
 import { ENROLLMENT_ERROR_MESSAGES, getEnrollmentErrorMessage } from '../messages';
 import { usernameSchema, type UsernameFormValues } from '../schemas/enrollment-schemas';
+import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
+import { useEnrollmentPublicId } from './use-enrollment-public-id';
 
 export function UsernameScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
+  const publicId = useEnrollmentPublicId();
   const draftUsername = useEnrollmentDraftStore((state) => state.username);
   const setUsername = useEnrollmentDraftStore((state) => state.setUsername);
   const checkUsernameMutation = useCheckUsername();
@@ -63,7 +66,7 @@ export function UsernameScreen() {
       }
 
       setUsername(trimmed);
-      router.push('/enroll/password');
+      router.push(getEnrollmentStepRoute(publicId, 'PASSWORD'));
     } catch (error) {
       setServerError(getEnrollmentErrorMessage(error));
     }
@@ -72,7 +75,9 @@ export function UsernameScreen() {
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="flex h-full min-h-0 flex-1 flex-col">
       <EnrollmentStepFrame
-        header={<AppHeader title="ساخت حساب کاربری" back="/enroll/referral" />}
+        header={
+          <AppHeader title="ساخت حساب کاربری" back={getEnrollmentBackRoute(publicId, 'USERNAME')} />
+        }
         footer={
           <div className="flex items-center justify-end">
             <NextButton label="بررسی نام کاربری" disabled={!canSubmit} />

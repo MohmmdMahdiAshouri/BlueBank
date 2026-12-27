@@ -4,12 +4,14 @@ import { useState } from 'react';
 import { AppHeader } from '@/components/layout/app-header';
 import { NextButton } from '@/components/ui/next-button';
 import { OtpInput } from '@/components/ui/otp-input';
+import { ApiError } from '@/lib/api';
 import { extractDigits } from '@/lib/digits';
 import { useAppRouter } from '@/lib/navigation';
-import { useVerifyOtp } from '../api/hooks';
-import { EnrollmentError } from '../api/types';
-import { getEnrollmentErrorMessage } from '../messages';
+import { useVerifyEnrollmentOtp } from '../api/enrollment-hooks';
+import { getEnrollmentApiErrorMessage } from '../messages';
+import { getEnrollmentStepRoute } from '../steps';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
+import { isCentrallyHandledEnrollmentError } from './enrollment-error-handler';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
 
@@ -18,12 +20,12 @@ export function OtpScreen() {
   const fixture = useEnrollmentFixture();
   const draftPhone = useEnrollmentDraftStore((state) => state.phone);
   const markPhoneVerified = useEnrollmentDraftStore((state) => state.markPhoneVerified);
-  const verifyMutation = useVerifyOtp();
+  const verifyMutation = useVerifyEnrollmentOtp();
 
   const [code, setCode] = useState(() => fixture?.initialInput ?? '');
   const [serverError, setServerError] = useState<string | undefined>(() =>
-    fixture?.errorCode
-      ? getEnrollmentErrorMessage(new EnrollmentError(fixture.errorCode))
+    fixture?.apiErrorCode
+      ? getEnrollmentApiErrorMessage(new ApiError(fixture.apiErrorCode))
       : undefined,
   );
 
@@ -39,11 +41,15 @@ export function OtpScreen() {
 
     setServerError(undefined);
     try {
-      const result = await verifyMutation.mutateAsync({ phone, code: normalized });
-      markPhoneVerified(result.enrollmentId);
-      router.push('/enroll/national-id');
+      const state = await verifyMutation.mutateAsync({ phoneNumber: phone, otp: normalized });
+      markPhoneVerified(state.publicId);
+      router.push(getEnrollmentStepRoute(state.publicId, state.currentStep));
     } catch (error) {
-      setServerError(getEnrollmentErrorMessage(error));
+      if (isCentrallyHandledEnrollmentError(error)) {
+        return;
+      }
+
+      setServerError(getEnrollmentApiErrorMessage(error));
     }
   }
 

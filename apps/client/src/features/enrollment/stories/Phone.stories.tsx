@@ -6,8 +6,7 @@ import {
   createEnrollmentStoryParameters,
   EnrollmentFixtureFrame,
   ERROR_CODE_ARG_TYPE,
-  errorCodeToScenario,
-  toErrorCode,
+  toApiErrorCode,
   type EnrollmentErrorControl,
   type FrameWidthOption,
 } from './enrollment-story-helpers';
@@ -47,8 +46,7 @@ const meta: Meta<PhoneStoryArgs> = {
         initialInput: args.initialInput,
         touched: args.touched,
         focus: args.focus,
-        errorCode: toErrorCode(args.errorCode),
-        scenario: errorCodeToScenario(args.errorCode),
+        apiErrorCode: toApiErrorCode(args.errorCode),
         supportSheetOpen: args.supportSheetOpen,
       }}
       frameWidth={args.frameWidth}

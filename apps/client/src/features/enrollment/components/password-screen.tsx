@@ -12,13 +12,16 @@ import { useSaveCredentials } from '../api/hooks';
 import { EnrollmentError } from '../api/types';
 import { CREDENTIALS_USERNAME_CONFLICT_MESSAGE, getEnrollmentErrorMessage } from '../messages';
 import { passwordSchema, type PasswordFormValues } from '../schemas/enrollment-schemas';
+import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
+import { useEnrollmentPublicId } from './use-enrollment-public-id';
 
 export function PasswordScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
+  const publicId = useEnrollmentPublicId();
   const username = useEnrollmentDraftStore((state) => state.username);
   const saveCredentialsMutation = useSaveCredentials();
 
@@ -56,7 +59,7 @@ export function PasswordScreen() {
         username: fixture?.draft?.username ?? username,
         password: values.password,
       });
-      router.push('/enroll/job');
+      router.push(getEnrollmentStepRoute(publicId, 'OCCUPATION'));
     } catch (error) {
       if (error instanceof EnrollmentError && error.code === 'UsernameTaken') {
         setServerError(CREDENTIALS_USERNAME_CONFLICT_MESSAGE);
@@ -70,7 +73,9 @@ export function PasswordScreen() {
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="flex h-full min-h-0 flex-1 flex-col">
       <EnrollmentStepFrame
-        header={<AppHeader title="ساخت حساب کاربری" back="/enroll/username" />}
+        header={
+          <AppHeader title="ساخت حساب کاربری" back={getEnrollmentBackRoute(publicId, 'PASSWORD')} />
+        }
         footer={
           <div className="flex items-center justify-between gap-4">
             <p className="text-xs leading-4 text-muted-foreground">

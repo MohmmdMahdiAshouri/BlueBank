@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import { UsernameScreen } from '../components/username-screen';
 import { FIXTURE_TEST_DATA } from '../dev/fixtures';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import {
   COMMON_BASE_ARG_TYPES,
   createEnrollmentStoryParameters,
@@ -56,23 +57,35 @@ type Story = StoryObj<UsernameStoryArgs>;
 
 export const Default: Story = {
   name: 'E09-username',
-  parameters: createEnrollmentStoryParameters('E09-username', '/enroll/username'),
+  parameters: createEnrollmentStoryParameters(
+    'E09-username',
+    `/enroll/${FIXTURE_PUBLIC_ID}/username`,
+  ),
 };
 
 export const Filled: Story = {
   name: 'E09-username-filled',
-  parameters: createEnrollmentStoryParameters('E09-username-filled', '/enroll/username'),
+  parameters: createEnrollmentStoryParameters(
+    'E09-username-filled',
+    `/enroll/${FIXTURE_PUBLIC_ID}/username`,
+  ),
   args: { initialInput: FIXTURE_TEST_DATA.usernameTaken },
 };
 
 export const Invalid: Story = {
   name: 'E09-username-invalid',
-  parameters: createEnrollmentStoryParameters('E09-username-invalid', '/enroll/username'),
+  parameters: createEnrollmentStoryParameters(
+    'E09-username-invalid',
+    `/enroll/${FIXTURE_PUBLIC_ID}/username`,
+  ),
   args: { initialInput: FIXTURE_TEST_DATA.usernameInvalid },
 };
 
 export const TakenError: Story = {
   name: 'E09-username-taken',
-  parameters: createEnrollmentStoryParameters('E09-username-taken', '/enroll/username'),
+  parameters: createEnrollmentStoryParameters(
+    'E09-username-taken',
+    `/enroll/${FIXTURE_PUBLIC_ID}/username`,
+  ),
   args: { initialInput: FIXTURE_TEST_DATA.usernameTaken, errorCode: 'UsernameTaken' },
 };

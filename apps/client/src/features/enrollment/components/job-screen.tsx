@@ -11,13 +11,16 @@ import { useSaveJob } from '../api/hooks';
 import { EnrollmentError } from '../api/types';
 import { filterJobs } from '../data/jobs';
 import { getEnrollmentErrorMessage } from '../messages';
+import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
+import { useEnrollmentPublicId } from './use-enrollment-public-id';
 
 export function JobScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
+  const publicId = useEnrollmentPublicId();
   const draftJobId = useEnrollmentDraftStore((state) => state.jobId);
   const draftJobTitle = useEnrollmentDraftStore((state) => state.jobTitle);
   const setJob = useEnrollmentDraftStore((state) => state.setJob);
@@ -55,7 +58,7 @@ export function JobScreen() {
     try {
       await saveJobMutation.mutateAsync({ jobId: selectedId, jobTitle: selectedTitle });
       setJob(selectedId, selectedTitle);
-      router.push('/enroll/video');
+      router.push(getEnrollmentStepRoute(publicId, 'VIDEO_VERIFICATION'));
     } catch (error) {
       setServerError(getEnrollmentErrorMessage(error));
     }
@@ -63,7 +66,9 @@ export function JobScreen() {
 
   return (
     <EnrollmentStepFrame
-      header={<AppHeader title="شناسایی هویت" back="/enroll/password" />}
+      header={
+        <AppHeader title="شناسایی هویت" back={getEnrollmentBackRoute(publicId, 'OCCUPATION')} />
+      }
       contentClassName="flex flex-col overflow-hidden"
       footer={
         <div className="flex flex-col">

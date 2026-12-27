@@ -10,7 +10,10 @@ export interface EnrollmentDraftState {
   phoneVerified: boolean;
   challengeId: string | null;
   enrollmentId: string | null;
+  sessionNotice: string | null;
   nationalId: string;
+  firstName: string;
+  lastName: string;
   fullName: string;
   birthDate: string;
   referralCode: string;
@@ -27,8 +30,10 @@ export interface EnrollmentDraftActions {
   setAcceptedTerms: (accepted: boolean) => void;
   setPhone: (phone: string, challengeId?: string | null) => void;
   markPhoneVerified: (enrollmentId: string) => void;
+  setSessionNotice: (notice: string | null) => void;
   setNationalId: (nationalId: string) => void;
   setFullName: (fullName: string) => void;
+  setFullNameParts: (firstName: string, lastName: string) => void;
   setBirthDate: (birthDate: string) => void;
   setReferralCode: (referralCode: string) => void;
   setUsername: (username: string) => void;
@@ -41,13 +46,17 @@ export interface EnrollmentDraftActions {
 }
 
 // Security invariant: OTP and password are NEVER stored in sessionStorage or Zustand draft state.
+// Phone number is cleared once OTP verification succeeds.
 export const INITIAL_DRAFT_STATE: Omit<EnrollmentDraftState, 'hasHydrated'> = {
   acceptedTerms: false,
   phone: '',
   phoneVerified: false,
   challengeId: null,
   enrollmentId: null,
+  sessionNotice: null,
   nationalId: '',
+  firstName: '',
+  lastName: '',
   fullName: '',
   birthDate: '1380/01/01',
   referralCode: '',
@@ -160,9 +169,13 @@ export const useEnrollmentDraftStore = create<EnrollmentDraftStore>()(
       hasHydrated: false,
       setAcceptedTerms: (acceptedTerms) => set({ acceptedTerms }),
       setPhone: (phone, challengeId = null) => set({ phone, challengeId, phoneVerified: false }),
-      markPhoneVerified: (enrollmentId) => set({ phoneVerified: true, enrollmentId }),
+      markPhoneVerified: (enrollmentId) =>
+        set({ phoneVerified: true, enrollmentId, phone: '', sessionNotice: null }),
+      setSessionNotice: (sessionNotice) => set({ sessionNotice }),
       setNationalId: (nationalId) => set({ nationalId }),
       setFullName: (fullName) => set({ fullName }),
+      setFullNameParts: (firstName, lastName) =>
+        set({ firstName, lastName, fullName: `${firstName} ${lastName}`.trim() }),
       setBirthDate: (birthDate) => set({ birthDate }),
       setReferralCode: (referralCode) => set({ referralCode }),
       setUsername: (username) => set({ username }),
@@ -191,7 +204,10 @@ export const useEnrollmentDraftStore = create<EnrollmentDraftStore>()(
         phoneVerified: state.phoneVerified,
         challengeId: state.challengeId,
         enrollmentId: state.enrollmentId,
+        sessionNotice: state.sessionNotice,
         nationalId: state.nationalId,
+        firstName: state.firstName,
+        lastName: state.lastName,
         fullName: state.fullName,
         birthDate: state.birthDate,
         referralCode: state.referralCode,

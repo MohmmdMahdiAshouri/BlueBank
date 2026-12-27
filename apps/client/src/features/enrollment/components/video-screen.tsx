@@ -19,13 +19,16 @@ import { useSubmitEnrollment, useUploadVideo } from '../api/hooks';
 import { EnrollmentError } from '../api/types';
 import type { VideoFixturePhase } from '../dev/fixtures';
 import { ENROLLMENT_ERROR_MESSAGES, getEnrollmentErrorMessage } from '../messages';
+import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
+import { useEnrollmentPublicId } from './use-enrollment-public-id';
 
 export function VideoScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
+  const publicId = useEnrollmentPublicId();
   const fullName = useEnrollmentDraftStore((state) => state.fullName);
   const markSubmitted = useEnrollmentDraftStore((state) => state.markSubmitted);
   const uploadMutation = useUploadVideo();
@@ -258,7 +261,7 @@ export function VideoScreen() {
       });
       const submitted = await submitMutation.mutateAsync();
       markSubmitted(submitted.status, submitted.enrollmentId);
-      router.push('/enroll/status');
+      router.push(getEnrollmentStepRoute(publicId, 'COMPLETED'));
     } catch (error) {
       setUploadError(getEnrollmentErrorMessage(error));
       setPhase('failed');
@@ -273,7 +276,12 @@ export function VideoScreen() {
 
     return (
       <EnrollmentStepFrame
-        header={<AppHeader title="شناسایی هویت" back="/enroll/job" />}
+        header={
+          <AppHeader
+            title="شناسایی هویت"
+            back={getEnrollmentBackRoute(publicId, 'VIDEO_VERIFICATION')}
+          />
+        }
         contentClassName="flex flex-col items-center justify-center text-center"
         footer={<PrimaryButton onClick={() => void openCamera()}>تلاش دوباره</PrimaryButton>}
       >
@@ -293,7 +301,12 @@ export function VideoScreen() {
 
   return (
     <EnrollmentStepFrame
-      header={<AppHeader title="شناسایی هویت" back="/enroll/job" />}
+      header={
+        <AppHeader
+          title="شناسایی هویت"
+          back={getEnrollmentBackRoute(publicId, 'VIDEO_VERIFICATION')}
+        />
+      }
       contentClassName="flex flex-none flex-col justify-start pb-0"
       footerClassName="flex min-h-0 flex-1 items-center justify-center pt-0 pb-[calc(2rem+var(--spacing-safe-bottom))]"
       footer={

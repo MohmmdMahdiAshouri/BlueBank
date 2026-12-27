@@ -1,5 +1,7 @@
 import { isFixturesEnabled } from '@/env';
+import type { SharedApiErrorCode } from '@/lib/api';
 import type { ApplicationStatus, EnrollmentErrorCode, EnrollmentScenario } from '../api/types';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import type { EnrollmentDraftState } from '../store/enrollment-draft-store';
 
 export const PINNED_FIXTURE_DATE = new Date('2026-04-01T12:00:00Z');
@@ -11,10 +13,12 @@ export const FIXTURE_TEST_DATA = {
   otpCode: '123456',
   nationalId: '1234567891',
   invalidNationalId: '1234567890',
+  firstName: 'زهرا',
+  lastName: 'محمدی',
   fullName: 'زهرا محمدی',
   birthDate: '1380/01/01',
   referralValid: 'BLU7Q2',
-  referralUnknown: 'NOPE99',
+  referralInvalid: 'AB',
   usernameTaken: 'zahra_m',
   usernameInvalid: 'ab',
   passwordPartial: 'Blubank',
@@ -48,7 +52,10 @@ export interface EnrollmentFixtureConfig {
   focus?: boolean;
   isPending?: boolean;
   errorCode?: EnrollmentErrorCode;
+  apiErrorCode?: SharedApiErrorCode;
   errorMessageOverride?: string;
+  firstName?: string;
+  lastName?: string;
   passwordRevealed?: boolean;
   jobSearch?: string;
   videoPhase?: VideoFixturePhase;
@@ -63,12 +70,14 @@ const VERIFIED_DRAFT: Partial<Omit<EnrollmentDraftState, 'hasHydrated'>> = {
   phone: FIXTURE_TEST_DATA.phone,
   phoneVerified: true,
   challengeId: 'chl_fixture',
-  enrollmentId: 'enr_fixture',
+  enrollmentId: FIXTURE_PUBLIC_ID,
 };
 
 const IDENTITY_DRAFT: Partial<Omit<EnrollmentDraftState, 'hasHydrated'>> = {
   ...VERIFIED_DRAFT,
   nationalId: FIXTURE_TEST_DATA.nationalId,
+  firstName: FIXTURE_TEST_DATA.firstName,
+  lastName: FIXTURE_TEST_DATA.lastName,
   fullName: FIXTURE_TEST_DATA.fullName,
   birthDate: FIXTURE_TEST_DATA.birthDate,
 };
@@ -115,8 +124,7 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
     id: 'E03-phone-rate-limited',
     draft: { acceptedTerms: true },
     initialInput: FIXTURE_TEST_DATA.phone,
-    scenario: 'rate-limited',
-    errorCode: 'RateLimited',
+    apiErrorCode: 'RATE_LIMITED',
   },
   'E03-phone-support-sheet': {
     id: 'E03-phone-support-sheet',
@@ -148,22 +156,19 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
     id: 'E04-otp-error',
     draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
     initialInput: FIXTURE_TEST_DATA.otpCode,
-    scenario: 'invalid-code',
-    errorCode: 'InvalidCode',
+    apiErrorCode: 'INVALID_OR_EXPIRED_OTP',
   },
   'E04-otp-network-error': {
     id: 'E04-otp-network-error',
     draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
     initialInput: FIXTURE_TEST_DATA.otpCode,
-    scenario: 'network',
-    errorCode: 'Network',
+    apiErrorCode: 'NETWORK',
   },
   'E04-otp-rate-limited': {
     id: 'E04-otp-rate-limited',
     draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
     initialInput: FIXTURE_TEST_DATA.otpCode,
-    scenario: 'rate-limited',
-    errorCode: 'RateLimited',
+    apiErrorCode: 'OTP_VERIFY_ATTEMPTS_EXCEEDED',
   },
 
   // E05 National ID
@@ -184,12 +189,14 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
   'E06-full-name': {
     id: 'E06-full-name',
     draft: { ...VERIFIED_DRAFT, nationalId: FIXTURE_TEST_DATA.nationalId },
-    initialInput: '',
+    firstName: '',
+    lastName: '',
   },
   'E06-full-name-filled': {
     id: 'E06-full-name-filled',
     draft: { ...VERIFIED_DRAFT, nationalId: FIXTURE_TEST_DATA.nationalId },
-    initialInput: FIXTURE_TEST_DATA.fullName,
+    firstName: FIXTURE_TEST_DATA.firstName,
+    lastName: FIXTURE_TEST_DATA.lastName,
   },
 
   // E07 Birth Date
@@ -215,16 +222,16 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
   'E08-referral-error': {
     id: 'E08-referral-error',
     draft: IDENTITY_DRAFT,
-    initialInput: FIXTURE_TEST_DATA.referralUnknown,
-    scenario: 'referral-unknown',
-    errorCode: 'ReferralUnknown',
+    initialInput: FIXTURE_TEST_DATA.referralInvalid,
+    touched: true,
+    apiErrorCode: 'VALIDATION_FAILED',
   },
   'E08-referral-validation-error': {
     id: 'E08-referral-validation-error',
     draft: IDENTITY_DRAFT,
     initialInput: '',
     touched: true,
-    errorCode: 'Unknown',
+    apiErrorCode: 'UNKNOWN',
   },
 
   // E09 Username

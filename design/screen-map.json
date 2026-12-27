@@ -329,7 +329,7 @@
       "id": "E05-national-id-error",
       "name": "E05 National Id Error",
       "group": "enrollment",
-      "route": "/enroll/national-id",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/national-id",
       "fixture": "E05-national-id-error",
       "viewport": {
         "width": 390,
@@ -350,7 +350,7 @@
       "id": "E05-national-id-filled",
       "name": "E05 National Id Filled",
       "group": "enrollment",
-      "route": "/enroll/national-id",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/national-id",
       "fixture": "E05-national-id-filled",
       "viewport": {
         "width": 390,
@@ -371,7 +371,7 @@
       "id": "E05-national-id",
       "name": "E05 National Id",
       "group": "enrollment",
-      "route": "/enroll/national-id",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/national-id",
       "fixture": "E05-national-id",
       "viewport": {
         "width": 390,
@@ -392,7 +392,7 @@
       "id": "E06-full-name-filled",
       "name": "E06 Full Name Filled",
       "group": "enrollment",
-      "route": "/enroll/full-name",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/full-name",
       "fixture": "E06-full-name-filled",
       "viewport": {
         "width": 390,
@@ -413,7 +413,7 @@
       "id": "E06-full-name",
       "name": "E06 Full Name",
       "group": "enrollment",
-      "route": "/enroll/full-name",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/full-name",
       "fixture": "E06-full-name",
       "viewport": {
         "width": 390,
@@ -434,7 +434,7 @@
       "id": "E07-birth-date",
       "name": "E07 Birth Date",
       "group": "enrollment",
-      "route": "/enroll/birth-date",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/birth-date",
       "fixture": "E07-birth-date",
       "viewport": {
         "width": 390,
@@ -455,7 +455,7 @@
       "id": "E08-referral-error",
       "name": "E08 Referral Error",
       "group": "enrollment",
-      "route": "/enroll/referral",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/referral",
       "fixture": "E08-referral-error",
       "viewport": {
         "width": 390,
@@ -476,7 +476,7 @@
       "id": "E08-referral-filled",
       "name": "E08 Referral Filled",
       "group": "enrollment",
-      "route": "/enroll/referral",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/referral",
       "fixture": "E08-referral-filled",
       "viewport": {
         "width": 390,
@@ -497,7 +497,7 @@
       "id": "E08-referral-saving",
       "name": "E08 Referral Saving",
       "group": "enrollment",
-      "route": "/enroll/referral",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/referral",
       "fixture": "E08-referral-saving",
       "viewport": {
         "width": 390,
@@ -518,7 +518,7 @@
       "id": "E08-referral-validation-error",
       "name": "E08 Referral Validation Error",
       "group": "enrollment",
-      "route": "/enroll/referral",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/referral",
       "fixture": "E08-referral-validation-error",
       "viewport": {
         "width": 390,
@@ -539,7 +539,7 @@
       "id": "E08-referral",
       "name": "E08 Referral",
       "group": "enrollment",
-      "route": "/enroll/referral",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/referral",
       "fixture": "E08-referral",
       "viewport": {
         "width": 390,
@@ -560,7 +560,7 @@
       "id": "E09-username-filled",
       "name": "E09 Username Filled",
       "group": "enrollment",
-      "route": "/enroll/username",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/username",
       "fixture": "E09-username-filled",
       "viewport": {
         "width": 390,
@@ -581,7 +581,7 @@
       "id": "E09-username-invalid",
       "name": "E09 Username Invalid",
       "group": "enrollment",
-      "route": "/enroll/username",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/username",
       "fixture": "E09-username-invalid",
       "viewport": {
         "width": 390,
@@ -602,7 +602,7 @@
       "id": "E09-username-taken",
       "name": "E09 Username Taken",
       "group": "enrollment",
-      "route": "/enroll/username",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/username",
       "fixture": "E09-username-taken",
       "viewport": {
         "width": 390,
@@ -623,7 +623,7 @@
       "id": "E09-username",
       "name": "E09 Username",
       "group": "enrollment",
-      "route": "/enroll/username",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/username",
       "fixture": "E09-username",
       "viewport": {
         "width": 390,
@@ -644,7 +644,7 @@
       "id": "E10-password-error",
       "name": "E10 Password Error",
       "group": "enrollment",
-      "route": "/enroll/password",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/password",
       "fixture": "E10-password-error",
       "viewport": {
         "width": 390,
@@ -665,7 +665,7 @@
       "id": "E10-password-partial",
       "name": "E10 Password Partial",
       "group": "enrollment",
-      "route": "/enroll/password",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/password",
       "fixture": "E10-password-partial",
       "viewport": {
         "width": 390,
@@ -686,7 +686,7 @@
       "id": "E10-password-revealed",
       "name": "E10 Password Revealed",
       "group": "enrollment",
-      "route": "/enroll/password",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/password",
       "fixture": "E10-password-revealed",
       "viewport": {
         "width": 390,
@@ -707,7 +707,7 @@
       "id": "E10-password-valid",
       "name": "E10 Password Valid",
       "group": "enrollment",
-      "route": "/enroll/password",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/password",
       "fixture": "E10-password-valid",
       "viewport": {
         "width": 390,
@@ -728,7 +728,7 @@
       "id": "E10-password",
       "name": "E10 Password",
       "group": "enrollment",
-      "route": "/enroll/password",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/password",
       "fixture": "E10-password",
       "viewport": {
         "width": 390,
@@ -749,7 +749,7 @@
       "id": "E11-job-error",
       "name": "E11 Job Error",
       "group": "enrollment",
-      "route": "/enroll/job",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/job",
       "fixture": "E11-job-error",
       "viewport": {
         "width": 390,
@@ -770,7 +770,7 @@
       "id": "E11-job-search-empty",
       "name": "E11 Job Search Empty",
       "group": "enrollment",
-      "route": "/enroll/job",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/job",
       "fixture": "E11-job-search-empty",
       "viewport": {
         "width": 390,
@@ -791,7 +791,7 @@
       "id": "E11-job-search",
       "name": "E11 Job Search",
       "group": "enrollment",
-      "route": "/enroll/job",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/job",
       "fixture": "E11-job-search",
       "viewport": {
         "width": 390,
@@ -812,7 +812,7 @@
       "id": "E11-job-selected",
       "name": "E11 Job Selected",
       "group": "enrollment",
-      "route": "/enroll/job",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/job",
       "fixture": "E11-job-selected",
       "viewport": {
         "width": 390,
@@ -833,7 +833,7 @@
       "id": "E11-job",
       "name": "E11 Job",
       "group": "enrollment",
-      "route": "/enroll/job",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/job",
       "fixture": "E11-job",
       "viewport": {
         "width": 390,
@@ -854,7 +854,7 @@
       "id": "E12-video-confirm",
       "name": "E12 Video Confirm",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-confirm",
       "viewport": {
         "width": 390,
@@ -875,7 +875,7 @@
       "id": "E12-video-failed",
       "name": "E12 Video Failed",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-failed",
       "viewport": {
         "width": 390,
@@ -896,7 +896,7 @@
       "id": "E12-video-no-microphone",
       "name": "E12 Video No Microphone",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-no-microphone",
       "viewport": {
         "width": 390,
@@ -917,7 +917,7 @@
       "id": "E12-video-opening",
       "name": "E12 Video Opening",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-opening",
       "viewport": {
         "width": 390,
@@ -938,7 +938,7 @@
       "id": "E12-video-permission-denied",
       "name": "E12 Video Permission Denied",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-permission-denied",
       "viewport": {
         "width": 390,
@@ -959,7 +959,7 @@
       "id": "E12-video-ready",
       "name": "E12 Video Ready",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-ready",
       "viewport": {
         "width": 390,
@@ -980,7 +980,7 @@
       "id": "E12-video-recording",
       "name": "E12 Video Recording",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-recording",
       "viewport": {
         "width": 390,
@@ -1001,7 +1001,7 @@
       "id": "E12-video-review",
       "name": "E12 Video Review",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-review",
       "viewport": {
         "width": 390,
@@ -1022,7 +1022,7 @@
       "id": "E12-video-sending",
       "name": "E12 Video Sending",
       "group": "enrollment",
-      "route": "/enroll/video",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/video",
       "fixture": "E12-video-sending",
       "viewport": {
         "width": 390,
@@ -1043,7 +1043,7 @@
       "id": "E13-status-approved",
       "name": "E13 Status Approved",
       "group": "enrollment",
-      "route": "/enroll/status",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/status",
       "fixture": "E13-status-approved",
       "viewport": {
         "width": 390,
@@ -1064,7 +1064,7 @@
       "id": "E13-status-loading",
       "name": "E13 Status Loading",
       "group": "enrollment",
-      "route": "/enroll/status",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/status",
       "fixture": "E13-status-loading",
       "viewport": {
         "width": 390,
@@ -1085,7 +1085,7 @@
       "id": "E13-status-pending",
       "name": "E13 Status Pending",
       "group": "enrollment",
-      "route": "/enroll/status",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/status",
       "fixture": "E13-status-pending",
       "viewport": {
         "width": 390,
@@ -1106,7 +1106,7 @@
       "id": "E13-status-rejected",
       "name": "E13 Status Rejected",
       "group": "enrollment",
-      "route": "/enroll/status",
+      "route": "/enroll/00000000-0000-7000-8000-000000000001/status",
       "fixture": "E13-status-rejected",
       "viewport": {
         "width": 390,

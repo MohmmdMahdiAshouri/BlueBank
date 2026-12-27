@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import { VideoScreen } from '../components/video-screen';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import { FIXTURE_TEST_DATA, type VideoFixturePhase } from '../dev/fixtures';
 import {
   COMMON_BASE_ARG_TYPES,
@@ -74,54 +75,81 @@ type Story = StoryObj<VideoStoryArgs>;
 
 export const Opening: Story = {
   name: 'E12-video-opening',
-  parameters: createEnrollmentStoryParameters('E12-video-opening', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-opening',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'opening' },
 };
 
 export const Ready: Story = {
   name: 'E12-video-ready',
-  parameters: createEnrollmentStoryParameters('E12-video-ready', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-ready',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'ready' },
 };
 
 export const Recording: Story = {
   name: 'E12-video-recording',
-  parameters: createEnrollmentStoryParameters('E12-video-recording', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-recording',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'recording', recordingSeconds: 19 },
 };
 
 export const Review: Story = {
   name: 'E12-video-review',
-  parameters: createEnrollmentStoryParameters('E12-video-review', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-review',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'review' },
 };
 
 export const ConfirmDialog: Story = {
   name: 'E12-video-confirm',
-  parameters: createEnrollmentStoryParameters('E12-video-confirm', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-confirm',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'confirm' },
 };
 
 export const Sending: Story = {
   name: 'E12-video-sending',
-  parameters: createEnrollmentStoryParameters('E12-video-sending', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-sending',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'sending', uploadProgress: 0 },
 };
 
 export const Failed: Story = {
   name: 'E12-video-failed',
-  parameters: createEnrollmentStoryParameters('E12-video-failed', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-failed',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'failed', errorCode: 'Network' },
 };
 
 export const PermissionDenied: Story = {
   name: 'E12-video-permission-denied',
-  parameters: createEnrollmentStoryParameters('E12-video-permission-denied', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-permission-denied',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'permission-denied' },
 };
 
 export const NoMicrophone: Story = {
   name: 'E12-video-no-microphone',
-  parameters: createEnrollmentStoryParameters('E12-video-no-microphone', '/enroll/video'),
+  parameters: createEnrollmentStoryParameters(
+    'E12-video-no-microphone',
+    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
+  ),
   args: { videoPhase: 'no-microphone' },
 };

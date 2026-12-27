@@ -7,24 +7,29 @@ import { AppHeader } from '@/components/layout/app-header';
 import { Field } from '@/components/ui/field';
 import { Icons } from '@/components/ui/icons';
 import { NextButton } from '@/components/ui/next-button';
+import { ApiError } from '@/lib/api';
 import { useAppRouter } from '@/lib/navigation';
-import { useSaveIdentity } from '../api/hooks';
-import { EnrollmentError } from '../api/types';
-import { getEnrollmentErrorMessage } from '../messages';
+import { useSetReferralCode } from '../api/enrollment-hooks';
+import { getEnrollmentApiErrorMessage } from '../messages';
 import { referralSchema, type ReferralFormValues } from '../schemas/enrollment-schemas';
+import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
+import { isCentrallyHandledEnrollmentError } from './enrollment-error-handler';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
+import { useEnrollmentPublicId } from './use-enrollment-public-id';
 
 export function ReferralScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
-  const draft = useEnrollmentDraftStore();
-  const saveIdentityMutation = useSaveIdentity();
+  const publicId = useEnrollmentPublicId();
+  const draftReferralCode = useEnrollmentDraftStore((state) => state.referralCode);
+  const setReferralCode = useEnrollmentDraftStore((state) => state.setReferralCode);
+  const referralMutation = useSetReferralCode(publicId);
 
   const [serverError, setServerError] = useState<string | undefined>(() =>
-    fixture?.errorCode
-      ? getEnrollmentErrorMessage(new EnrollmentError(fixture.errorCode))
+    fixture?.apiErrorCode
+      ? getEnrollmentApiErrorMessage(new ApiError(fixture.apiErrorCode))
       : undefined,
   );
 
@@ -32,12 +37,12 @@ export function ReferralScreen() {
     resolver: zodResolver(referralSchema),
     mode: 'onTouched',
     defaultValues: {
-      referralCode: fixture?.initialInput ?? draft.referralCode,
+      referralCode: fixture?.initialInput ?? draftReferralCode,
     },
   });
 
   const watchedReferral = useWatch({ control: form.control, name: 'referralCode' }) ?? '';
-  const isBusy = Boolean(fixture?.isPending) || saveIdentityMutation.isPending;
+  const isBusy = Boolean(fixture?.isPending) || referralMutation.isPending;
   const fieldError = form.formState.errors.referralCode?.message ?? serverError;
   const canSubmit = referralSchema.safeParse({ referralCode: watchedReferral }).success && !isBusy;
 
@@ -54,23 +59,27 @@ export function ReferralScreen() {
     const trimmed = values.referralCode.trim().toUpperCase();
 
     try {
-      await saveIdentityMutation.mutateAsync({
-        nationalId: draft.nationalId,
-        fullName: draft.fullName,
-        birthDate: draft.birthDate,
-        referralCode: trimmed || undefined,
-      });
-      draft.setReferralCode(trimmed);
-      router.push('/enroll/username');
+      const state = await referralMutation.mutateAsync({ referralCode: trimmed || null });
+      setReferralCode(trimmed);
+      router.push(getEnrollmentStepRoute(state.publicId, 'USERNAME'));
     } catch (error) {
-      setServerError(getEnrollmentErrorMessage(error));
+      if (isCentrallyHandledEnrollmentError(error)) {
+        return;
+      }
+
+      setServerError(getEnrollmentApiErrorMessage(error));
     }
   }
 
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="flex h-full min-h-0 flex-1 flex-col">
       <EnrollmentStepFrame
-        header={<AppHeader title="ساخت حساب کاربری" back="/enroll/birth-date" />}
+        header={
+          <AppHeader
+            title="ساخت حساب کاربری"
+            back={getEnrollmentBackRoute(publicId, 'REFERRAL_CODE')}
+          />
+        }
         footer={
           <div className="flex items-center justify-between gap-4">
             <p className="text-xs leading-4 text-muted-foreground">

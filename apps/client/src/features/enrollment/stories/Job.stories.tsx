@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import { JobScreen } from '../components/job-screen';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import { FIXTURE_TEST_DATA } from '../dev/fixtures';
 import {
   COMMON_BASE_ARG_TYPES,
@@ -69,29 +70,35 @@ type Story = StoryObj<JobStoryArgs>;
 
 export const Default: Story = {
   name: 'E11-job',
-  parameters: createEnrollmentStoryParameters('E11-job', '/enroll/job'),
+  parameters: createEnrollmentStoryParameters('E11-job', `/enroll/${FIXTURE_PUBLIC_ID}/job`),
 };
 
 export const SearchResults: Story = {
   name: 'E11-job-search',
-  parameters: createEnrollmentStoryParameters('E11-job-search', '/enroll/job'),
+  parameters: createEnrollmentStoryParameters('E11-job-search', `/enroll/${FIXTURE_PUBLIC_ID}/job`),
   args: { jobSearch: FIXTURE_TEST_DATA.jobSearchTerm, focus: true },
 };
 
 export const SearchEmpty: Story = {
   name: 'E11-job-search-empty',
-  parameters: createEnrollmentStoryParameters('E11-job-search-empty', '/enroll/job'),
+  parameters: createEnrollmentStoryParameters(
+    'E11-job-search-empty',
+    `/enroll/${FIXTURE_PUBLIC_ID}/job`,
+  ),
   args: { jobSearch: FIXTURE_TEST_DATA.jobSearchEmpty, focus: true },
 };
 
 export const Selected: Story = {
   name: 'E11-job-selected',
-  parameters: createEnrollmentStoryParameters('E11-job-selected', '/enroll/job'),
+  parameters: createEnrollmentStoryParameters(
+    'E11-job-selected',
+    `/enroll/${FIXTURE_PUBLIC_ID}/job`,
+  ),
   args: { jobId: FIXTURE_TEST_DATA.selectedJobId },
 };
 
 export const ServerError: Story = {
   name: 'E11-job-error',
-  parameters: createEnrollmentStoryParameters('E11-job-error', '/enroll/job'),
+  parameters: createEnrollmentStoryParameters('E11-job-error', `/enroll/${FIXTURE_PUBLIC_ID}/job`),
   args: { jobId: FIXTURE_TEST_DATA.selectedJobId, errorCode: 'Network' },
 };

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import { BirthDateScreen } from '../components/birth-date-screen';
 import { FIXTURE_TEST_DATA, PINNED_FIXTURE_DATE } from '../dev/fixtures';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import {
   COMMON_BASE_ARG_TYPES,
   createEnrollmentStoryParameters,
@@ -43,5 +44,8 @@ type Story = StoryObj<BirthDateStoryArgs>;
 
 export const Default: Story = {
   name: 'E07-birth-date',
-  parameters: createEnrollmentStoryParameters('E07-birth-date', '/enroll/birth-date'),
+  parameters: createEnrollmentStoryParameters(
+    'E07-birth-date',
+    `/enroll/${FIXTURE_PUBLIC_ID}/birth-date`,
+  ),
 };

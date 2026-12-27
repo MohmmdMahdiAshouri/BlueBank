@@ -1,3 +1,4 @@
+import type { SharedApiErrorCode } from '@/lib/api';
 import type { ArgTypes, Parameters } from '@storybook/nextjs';
 import { useEffect, type ComponentType } from 'react';
 import { setMockEnrollmentScenario } from '../api';
@@ -74,6 +75,33 @@ export function toErrorCode(value: EnrollmentErrorControl): EnrollmentErrorCode 
   return value === 'none' ? undefined : value;
 }
 
+export function toApiErrorCode(value: EnrollmentErrorControl): SharedApiErrorCode | undefined {
+  switch (value) {
+    case 'none':
+      return undefined;
+    case 'InvalidCode':
+      return 'INVALID_OR_EXPIRED_OTP';
+    case 'RateLimited':
+      return 'RATE_LIMITED';
+    case 'UsernameTaken':
+      return 'USERNAME_TAKEN';
+    case 'ReferralUnknown':
+      return 'VALIDATION_FAILED';
+    case 'NationalIdTaken':
+      return 'NATIONAL_CODE_TAKEN';
+    case 'VideoTooLarge':
+      return 'VIDEO_TOO_LARGE';
+    case 'Locked':
+      return 'ENROLLMENT_LOCKED';
+    case 'Network':
+      return 'NETWORK';
+    case 'Timeout':
+      return 'TIMEOUT';
+    case 'Unknown':
+      return 'UNKNOWN';
+  }
+}
+
 export function errorCodeToScenario(
   value: EnrollmentErrorControl,
   fallback: EnrollmentScenario = 'default',
@@ -147,6 +175,9 @@ export function EnrollmentFixtureFrame({
     focus: fixture.focus,
     isPending: fixture.isPending,
     errorCode: fixture.errorCode,
+    apiErrorCode: fixture.apiErrorCode,
+    firstName: fixture.firstName,
+    lastName: fixture.lastName,
     supportSheetOpen: fixture.supportSheetOpen,
     passwordRevealed: fixture.passwordRevealed,
     jobSearch: fixture.jobSearch,

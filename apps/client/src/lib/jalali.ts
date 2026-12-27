@@ -20,7 +20,22 @@ export const JALALI_MONTH_NAMES = [
 ] as const;
 
 export const MIN_ENROLLMENT_AGE = 18;
-export const MAX_ENROLLMENT_AGE = 100;
+export const MAX_ENROLLMENT_AGE = 120;
+
+const TEHRAN_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Tehran',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function getTehranGregorianDate(referenceDate: Date = new Date()): Date {
+  const parts = TEHRAN_DATE_FORMATTER.formatToParts(referenceDate);
+  const year = Number(parts.find((part) => part.type === 'year')?.value);
+  const month = Number(parts.find((part) => part.type === 'month')?.value);
+  const day = Number(parts.find((part) => part.type === 'day')?.value);
+  return new Date(year, month - 1, day);
+}
 
 function div(a: number, b: number): number {
   return Math.trunc(a / b);
@@ -158,7 +173,7 @@ export function jalaliToGregorian(date: JalaliDate): Date {
 }
 
 export function getCurrentJalaliDate(referenceDate: Date = new Date()): JalaliDate {
-  return gregorianToJalali(referenceDate);
+  return gregorianToJalali(getTehranGregorianDate(referenceDate));
 }
 
 export function getBirthYearRange(referenceDate: Date = new Date()): {

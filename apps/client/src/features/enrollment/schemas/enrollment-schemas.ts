@@ -1,18 +1,68 @@
-import { isPhoneNumberValid, verifyIranianNationalId } from '@persian-tools/persian-tools';
+import { verifyIranianNationalId } from '@persian-tools/persian-tools';
 import { z } from 'zod';
-import { extractDigits } from '../../../lib/digits.ts';
-import { isAtLeastAge, MIN_ENROLLMENT_AGE, parseJalaliDate } from '../../../lib/jalali.ts';
+import { extractDigits, toEnglishDigits } from '../../../lib/digits.ts';
+import {
+  isAtLeastAge,
+  MAX_ENROLLMENT_AGE,
+  MIN_ENROLLMENT_AGE,
+  parseJalaliDate,
+} from '../../../lib/jalali.ts';
 
-const PERSIAN_FULL_NAME_REGEX = /^[\u0600-\u06FF\u200C\s]+$/;
+const IRANIAN_MOBILE_REGEX = /^(?:0|(?:\+|00)?98)(9\d{9})$/;
+const PERSIAN_NAME_REGEX =
+  /^[\u0621-\u0628\u062A-\u063A\u0641-\u0642\u0644-\u0648\u067E\u0686\u0698\u06A9\u06AF\u06CC \u200C]+$/;
+const INVALID_ZWNJ_SEQUENCE_REGEX = /^\u200C|\u200C$|\u200C{2,}| \u200C|\u200C /;
 const USERNAME_REGEX = /^[a-zA-Z][a-zA-Z0-9_.]{4,29}$/;
-const REFERRAL_REGEX = /^[A-Z0-9-]{4,20}$/;
+const REFERRAL_REGEX = /^[A-Z0-9]{6,20}$/;
+
+function normalizeArabicToPersianLetters(value: string): string {
+  return value.replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9');
+}
+
+function createPersianNameSchema(fieldLabel: 'نام' | 'نام خانوادگی') {
+  return z
+    .string()
+    .trim()
+    .transform((value, ctx) => {
+      const normalized = normalizeArabicToPersianLetters(value);
+
+      if (normalized.length < 2 || normalized.length > 50) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${fieldLabel} باید بین ۲ تا ۵۰ کاراکتر باشد.`,
+        });
+        return z.NEVER;
+      }
+
+      if (!PERSIAN_NAME_REGEX.test(normalized) || INVALID_ZWNJ_SEQUENCE_REGEX.test(normalized)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${fieldLabel} باید فقط شامل حروف فارسی، فاصله و نیم‌فاصله معتبر باشد.`,
+        });
+        return z.NEVER;
+      }
+
+      return normalized;
+    });
+}
 
 export const phoneSchema = z.object({
   phone: z
     .string()
-    .transform((value) => extractDigits(value, 11))
-    .refine((value) => value.length === 11 && isPhoneNumberValid(value), {
-      message: 'شماره تلفن همراه معتبر نیست.',
+    .trim()
+    .transform((value, ctx) => {
+      const normalized = toEnglishDigits(value).replace(/[\s-]+/g, '');
+      const match = IRANIAN_MOBILE_REGEX.exec(normalized);
+
+      if (!match) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'شماره تلفن همراه معتبر نیست.',
+        });
+        return z.NEVER;
+      }
+
+      return `0${match[1]}`;
     }),
 });
 
@@ -35,22 +85,8 @@ export const nationalIdSchema = z.object({
 });
 
 export const fullNameSchema = z.object({
-  fullName: z
-    .string()
-    .trim()
-    .refine(
-      (value) => {
-        if (value.length < 3 || !PERSIAN_FULL_NAME_REGEX.test(value)) {
-          return false;
-        }
-
-        const words = value.split(/\s+/).filter(Boolean);
-        return words.length >= 2;
-      },
-      {
-        message: 'نام و نام خانوادگی خود را به‌صورت فارسی و کامل وارد کنید.',
-      },
-    ),
+  firstName: createPersianNameSchema('نام'),
+  lastName: createPersianNameSchema('نام خانوادگی'),
 });
 
 export function createBirthDateSchema(referenceDate?: Date) {
@@ -73,6 +109,14 @@ export function createBirthDateSchema(referenceDate?: Date) {
             code: 'custom',
             message: 'باید حداقل ۱۸ سال داشته باشید.',
           });
+          return;
+        }
+
+        if (isAtLeastAge(parsed, MAX_ENROLLMENT_AGE + 1, referenceDate)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: 'تاریخ تولد وارد شده معتبر نیست.',
+          });
         }
       }),
   });
@@ -86,7 +130,7 @@ export const referralSchema = z.object({
     .trim()
     .transform((value) => value.toUpperCase())
     .refine((value) => value === '' || REFERRAL_REGEX.test(value), {
-      message: 'کد معرف وارد‌شده معتبر نیست.',
+      message: 'کد معرف باید ۶ تا ۲۰ کاراکتر شامل حروف انگلیسی و اعداد باشد.',
     }),
 });
 

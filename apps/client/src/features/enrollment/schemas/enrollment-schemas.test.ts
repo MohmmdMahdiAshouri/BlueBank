@@ -14,17 +14,19 @@ import {
 
 describe('enrollment schemas', () => {
   describe('phoneSchema', () => {
-    it('accepts a valid Iranian mobile number with Persian digits', () => {
+    it('accepts valid Iranian mobile formats (+98, 0098, 98, Persian digits) and normalizes to 09...', () => {
       // Arrange
-      const input = { phone: '۰۹۱۲۳۴۵۶۷۸۹' };
+      const inputs = ['۰۹۱۲۳۴۵۶۷۸۹', '+98 912 345 6789', '00989123456789', '989123456789'];
 
       // Act
-      const result = phoneSchema.safeParse(input);
+      const results = inputs.map((phone) => phoneSchema.safeParse({ phone }));
 
       // Assert
-      assert.equal(result.success, true);
-      if (result.success) {
-        assert.equal(result.data.phone, '09123456789');
+      for (const result of results) {
+        assert.equal(result.success, true);
+        if (result.success) {
+          assert.equal(result.data.phone, '09123456789');
+        }
       }
     });
 
@@ -101,9 +103,9 @@ describe('enrollment schemas', () => {
   });
 
   describe('fullNameSchema', () => {
-    it('accepts a Persian first and last name', () => {
+    it('accepts Persian firstName and lastName, normalizes Arabic ي/ك, and supports valid ZWNJ', () => {
       // Arrange
-      const input = { fullName: '  زهرا محمدی  ' };
+      const input = { firstName: '  علي‌رضا  ', lastName: 'كريمي' };
 
       // Act
       const result = fullNameSchema.safeParse(input);
@@ -111,22 +113,24 @@ describe('enrollment schemas', () => {
       // Assert
       assert.equal(result.success, true);
       if (result.success) {
-        assert.equal(result.data.fullName, 'زهرا محمدی');
+        assert.equal(result.data.firstName, 'علی\u200cرضا');
+        assert.equal(result.data.lastName, 'کریمی');
       }
     });
 
-    it('rejects Latin letters or a single word', () => {
+    it('rejects Latin letters, too-short names, and invalid ZWNJ sequences', () => {
       // Arrange
-      const latinInput = { fullName: 'Zahra Mohammadi' };
-      const singleWordInput = { fullName: 'زهرا' };
+      const cases = [
+        { firstName: 'Zahra', lastName: 'محمدی' },
+        { firstName: 'ز', lastName: 'محمدی' },
+        { firstName: '\u200cزهرا', lastName: 'محمدی' },
+        { firstName: 'زهرا', lastName: 'م \u200cحمدی' },
+      ];
 
-      // Act
-      const latinResult = fullNameSchema.safeParse(latinInput);
-      const singleResult = fullNameSchema.safeParse(singleWordInput);
-
-      // Assert
-      assert.equal(latinResult.success, false);
-      assert.equal(singleResult.success, false);
+      // Act / Assert
+      for (const input of cases) {
+        assert.equal(fullNameSchema.safeParse(input).success, false);
+      }
     });
   });
 
@@ -186,13 +190,17 @@ describe('enrollment schemas', () => {
       assert.equal(result.success, true);
     });
 
-    it('uppercases a valid referral code and rejects invalid characters', () => {
+    it('uppercases a valid referral code and rejects invalid characters or short/hyphenated codes', () => {
       // Arrange
       const validInput = { referralCode: 'blu7q2' };
+      const shortInput = { referralCode: 'AB12' };
+      const hyphenInput = { referralCode: 'BLUE-12' };
       const invalidInput = { referralCode: '@@' };
 
       // Act
       const validResult = referralSchema.safeParse(validInput);
+      const shortResult = referralSchema.safeParse(shortInput);
+      const hyphenResult = referralSchema.safeParse(hyphenInput);
       const invalidResult = referralSchema.safeParse(invalidInput);
 
       // Assert
@@ -200,6 +208,8 @@ describe('enrollment schemas', () => {
       if (validResult.success) {
         assert.equal(validResult.data.referralCode, 'BLU7Q2');
       }
+      assert.equal(shortResult.success, false);
+      assert.equal(hyphenResult.success, false);
       assert.equal(invalidResult.success, false);
     });
   });
