@@ -7,9 +7,8 @@ import {
   createEnrollmentStoryParameters,
   EnrollmentFixtureFrame,
   ERROR_CODE_ARG_TYPE,
-  errorCodeToScenario,
   getFixtureDraft,
-  toErrorCode,
+  toApiErrorCode,
   type EnrollmentErrorControl,
   type FrameWidthOption,
 } from './enrollment-story-helpers';
@@ -20,6 +19,8 @@ interface UsernameStoryArgs {
   errorCode: EnrollmentErrorControl;
   frameWidth: FrameWidthOption;
 }
+
+const USERNAME_ROUTE = `/enroll/${FIXTURE_PUBLIC_ID}/username`;
 
 const meta: Meta<UsernameStoryArgs> = {
   title: 'Enrollment/E09 Username',
@@ -42,8 +43,7 @@ const meta: Meta<UsernameStoryArgs> = {
         draft: getFixtureDraft('E09-username'),
         initialInput: args.initialInput,
         touched: args.touched,
-        errorCode: toErrorCode(args.errorCode),
-        scenario: errorCodeToScenario(args.errorCode),
+        apiErrorCode: toApiErrorCode(args.errorCode),
       }}
       frameWidth={args.frameWidth}
     >
@@ -57,35 +57,23 @@ type Story = StoryObj<UsernameStoryArgs>;
 
 export const Default: Story = {
   name: 'E09-username',
-  parameters: createEnrollmentStoryParameters(
-    'E09-username',
-    `/enroll/${FIXTURE_PUBLIC_ID}/username`,
-  ),
+  parameters: createEnrollmentStoryParameters('E09-username', USERNAME_ROUTE),
 };
 
 export const Filled: Story = {
   name: 'E09-username-filled',
-  parameters: createEnrollmentStoryParameters(
-    'E09-username-filled',
-    `/enroll/${FIXTURE_PUBLIC_ID}/username`,
-  ),
+  parameters: createEnrollmentStoryParameters('E09-username-filled', USERNAME_ROUTE),
   args: { initialInput: FIXTURE_TEST_DATA.usernameTaken },
 };
 
 export const Invalid: Story = {
   name: 'E09-username-invalid',
-  parameters: createEnrollmentStoryParameters(
-    'E09-username-invalid',
-    `/enroll/${FIXTURE_PUBLIC_ID}/username`,
-  ),
-  args: { initialInput: FIXTURE_TEST_DATA.usernameInvalid },
+  parameters: createEnrollmentStoryParameters('E09-username-invalid', USERNAME_ROUTE),
+  args: { initialInput: FIXTURE_TEST_DATA.usernameInvalid, touched: true },
 };
 
 export const TakenError: Story = {
   name: 'E09-username-taken',
-  parameters: createEnrollmentStoryParameters(
-    'E09-username-taken',
-    `/enroll/${FIXTURE_PUBLIC_ID}/username`,
-  ),
-  args: { initialInput: FIXTURE_TEST_DATA.usernameTaken, errorCode: 'UsernameTaken' },
+  parameters: createEnrollmentStoryParameters('E09-username-taken', USERNAME_ROUTE),
+  args: { initialInput: FIXTURE_TEST_DATA.usernameTaken, errorCode: 'USERNAME_TAKEN' },
 };

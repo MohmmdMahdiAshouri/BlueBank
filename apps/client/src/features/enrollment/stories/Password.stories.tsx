@@ -1,15 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import { PasswordScreen } from '../components/password-screen';
-import { FIXTURE_PUBLIC_ID } from '../steps';
 import { FIXTURE_TEST_DATA } from '../dev/fixtures';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import {
   COMMON_BASE_ARG_TYPES,
   createEnrollmentStoryParameters,
   EnrollmentFixtureFrame,
   ERROR_CODE_ARG_TYPE,
-  errorCodeToScenario,
   getFixtureDraft,
-  toErrorCode,
+  toApiErrorCode,
   type EnrollmentErrorControl,
   type FrameWidthOption,
 } from './enrollment-story-helpers';
@@ -20,6 +19,8 @@ interface PasswordStoryArgs {
   errorCode: EnrollmentErrorControl;
   frameWidth: FrameWidthOption;
 }
+
+const PASSWORD_ROUTE = `/enroll/${FIXTURE_PUBLIC_ID}/password`;
 
 const meta: Meta<PasswordStoryArgs> = {
   title: 'Enrollment/E10 Password',
@@ -42,8 +43,7 @@ const meta: Meta<PasswordStoryArgs> = {
         draft: getFixtureDraft('E10-password'),
         initialInput: args.initialInput,
         passwordRevealed: args.passwordRevealed,
-        errorCode: toErrorCode(args.errorCode),
-        scenario: errorCodeToScenario(args.errorCode),
+        apiErrorCode: toApiErrorCode(args.errorCode),
       }}
       frameWidth={args.frameWidth}
     >
@@ -57,44 +57,29 @@ type Story = StoryObj<PasswordStoryArgs>;
 
 export const Default: Story = {
   name: 'E10-password',
-  parameters: createEnrollmentStoryParameters(
-    'E10-password',
-    `/enroll/${FIXTURE_PUBLIC_ID}/password`,
-  ),
+  parameters: createEnrollmentStoryParameters('E10-password', PASSWORD_ROUTE),
 };
 
 export const PartialRules: Story = {
   name: 'E10-password-partial',
-  parameters: createEnrollmentStoryParameters(
-    'E10-password-partial',
-    `/enroll/${FIXTURE_PUBLIC_ID}/password`,
-  ),
+  parameters: createEnrollmentStoryParameters('E10-password-partial', PASSWORD_ROUTE),
   args: { initialInput: FIXTURE_TEST_DATA.passwordPartial },
 };
 
 export const Valid: Story = {
   name: 'E10-password-valid',
-  parameters: createEnrollmentStoryParameters(
-    'E10-password-valid',
-    `/enroll/${FIXTURE_PUBLIC_ID}/password`,
-  ),
+  parameters: createEnrollmentStoryParameters('E10-password-valid', PASSWORD_ROUTE),
   args: { initialInput: FIXTURE_TEST_DATA.passwordValid },
 };
 
 export const Revealed: Story = {
   name: 'E10-password-revealed',
-  parameters: createEnrollmentStoryParameters(
-    'E10-password-revealed',
-    `/enroll/${FIXTURE_PUBLIC_ID}/password`,
-  ),
+  parameters: createEnrollmentStoryParameters('E10-password-revealed', PASSWORD_ROUTE),
   args: { initialInput: FIXTURE_TEST_DATA.passwordValid, passwordRevealed: true },
 };
 
 export const ServerError: Story = {
   name: 'E10-password-error',
-  parameters: createEnrollmentStoryParameters(
-    'E10-password-error',
-    `/enroll/${FIXTURE_PUBLIC_ID}/password`,
-  ),
-  args: { initialInput: FIXTURE_TEST_DATA.passwordValid, errorCode: 'UsernameTaken' },
+  parameters: createEnrollmentStoryParameters('E10-password-error', PASSWORD_ROUTE),
+  args: { initialInput: FIXTURE_TEST_DATA.passwordValid, errorCode: 'NETWORK' },
 };

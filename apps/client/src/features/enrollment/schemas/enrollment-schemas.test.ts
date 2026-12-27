@@ -215,74 +215,92 @@ describe('enrollment schemas', () => {
   });
 
   describe('usernameSchema', () => {
-    it('accepts a valid username starting with an English letter', () => {
+    it('accepts a valid username (4-30 chars) and lowercases it', () => {
       // Arrange
-      const input = { username: 'zahra_m' };
+      const input = { username: '  Zahra_1  ' };
 
       // Act
       const result = usernameSchema.safeParse(input);
 
       // Assert
       assert.equal(result.success, true);
+      if (result.success) {
+        assert.equal(result.data.username, 'zahra_1');
+      }
     });
 
-    it('rejects usernames shorter than 5 chars or starting with a digit', () => {
+    it('rejects usernames shorter than 4 chars, starting with a digit, or containing dots', () => {
       // Arrange
-      const shortInput = { username: 'ab' };
+      const shortInput = { username: 'abc' };
       const digitStartInput = { username: '1zahra' };
+      const dotInput = { username: 'zahra.m' };
 
       // Act
       const shortResult = usernameSchema.safeParse(shortInput);
       const digitResult = usernameSchema.safeParse(digitStartInput);
+      const dotResult = usernameSchema.safeParse(dotInput);
 
       // Assert
       assert.equal(shortResult.success, false);
       assert.equal(digitResult.success, false);
+      assert.equal(dotResult.success, false);
     });
   });
 
   describe('passwordSchema', () => {
-    it('accepts a password with uppercase, lowercase, digit, and length >= 8', () => {
+    it('accepts a password with 8-64 chars, at least one letter, and at least one digit without trimming', () => {
       // Arrange
-      const input = { password: 'Blubank2026' };
+      const lowerOnly = { password: 'blubank2026' };
+      const padded = { password: '  pass12  ' };
 
       // Act
-      const result = passwordSchema.safeParse(input);
+      const r1 = passwordSchema.safeParse(lowerOnly);
+      const r2 = passwordSchema.safeParse(padded);
 
       // Assert
-      assert.equal(result.success, true);
+      assert.equal(r1.success, true);
+      assert.equal(r2.success, true);
+      if (r2.success) {
+        assert.equal(r2.data.password, '  pass12  ');
+      }
     });
 
-    it('rejects passwords missing any required rule', () => {
+    it('rejects passwords missing a letter, missing a digit, shorter than 8, or longer than 64 chars', () => {
       // Arrange
       const noDigit = { password: 'BlubankPassword' };
-      const noUpper = { password: 'blubank2026' };
+      const noLetter = { password: '12345678' };
       const tooShort = { password: 'Bb1' };
+      const tooLong = { password: `a1${'x'.repeat(63)}` };
 
       // Act
       const r1 = passwordSchema.safeParse(noDigit);
-      const r2 = passwordSchema.safeParse(noUpper);
+      const r2 = passwordSchema.safeParse(noLetter);
       const r3 = passwordSchema.safeParse(tooShort);
+      const r4 = passwordSchema.safeParse(tooLong);
 
       // Assert
       assert.equal(r1.success, false);
       assert.equal(r2.success, false);
       assert.equal(r3.success, false);
+      assert.equal(r4.success, false);
     });
   });
 
   describe('jobSchema', () => {
-    it('requires a non-empty jobId', () => {
+    it('requires a valid backend occupationCode', () => {
       // Arrange
-      const emptyInput = { jobId: '' };
-      const validInput = { jobId: 'employee' };
+      const emptyInput = { occupationCode: '' };
+      const lowercaseInput = { occupationCode: 'engineer' };
+      const validInput = { occupationCode: 'SOFTWARE_IT_SPECIALIST' };
 
       // Act
       const emptyResult = jobSchema.safeParse(emptyInput);
+      const lowercaseResult = jobSchema.safeParse(lowercaseInput);
       const validResult = jobSchema.safeParse(validInput);
 
       // Assert
       assert.equal(emptyResult.success, false);
+      assert.equal(lowercaseResult.success, false);
       assert.equal(validResult.success, true);
     });
   });

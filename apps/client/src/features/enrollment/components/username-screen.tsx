@@ -7,13 +7,13 @@ import { AppHeader } from '@/components/layout/app-header';
 import { Field } from '@/components/ui/field';
 import { Icons } from '@/components/ui/icons';
 import { NextButton } from '@/components/ui/next-button';
+import { ApiError } from '@/lib/api';
 import { useAppRouter } from '@/lib/navigation';
-import { useCheckUsername } from '../api/hooks';
-import { EnrollmentError } from '../api/types';
-import { ENROLLMENT_ERROR_MESSAGES, getEnrollmentErrorMessage } from '../messages';
+import { useSetUsername } from '../api/hooks';
+import { getEnrollmentApiErrorMessage, VALIDATION_MESSAGES } from '../messages';
 import { usernameSchema, type UsernameFormValues } from '../schemas/enrollment-schemas';
 import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
-import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
+import { isCentrallyHandledEnrollmentError } from './enrollment-error-handler';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
 import { useEnrollmentPublicId } from './use-enrollment-public-id';
@@ -22,13 +22,11 @@ export function UsernameScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
   const publicId = useEnrollmentPublicId();
-  const draftUsername = useEnrollmentDraftStore((state) => state.username);
-  const setUsername = useEnrollmentDraftStore((state) => state.setUsername);
-  const checkUsernameMutation = useCheckUsername();
+  const usernameMutation = useSetUsername(publicId);
 
   const [serverError, setServerError] = useState<string | undefined>(() =>
-    fixture?.errorCode
-      ? getEnrollmentErrorMessage(new EnrollmentError(fixture.errorCode))
+    fixture?.apiErrorCode
+      ? getEnrollmentApiErrorMessage(new ApiError(fixture.apiErrorCode))
       : undefined,
   );
 
@@ -36,15 +34,14 @@ export function UsernameScreen() {
     resolver: zodResolver(usernameSchema),
     mode: 'onTouched',
     defaultValues: {
-      username: fixture?.initialInput ?? draftUsername,
+      username: fixture?.initialInput ?? '',
     },
   });
 
   const watchedUsername = useWatch({ control: form.control, name: 'username' }) ?? '';
   const fieldError = form.formState.errors.username?.message ?? serverError;
   const canSubmit =
-    usernameSchema.safeParse({ username: watchedUsername }).success &&
-    !checkUsernameMutation.isPending;
+    usernameSchema.safeParse({ username: watchedUsername }).success && !usernameMutation.isPending;
 
   useEffect(() => {
     if (!fixture?.touched) {
@@ -56,19 +53,20 @@ export function UsernameScreen() {
 
   async function onSubmit(values: UsernameFormValues) {
     setServerError(undefined);
-    const trimmed = values.username.trim();
+    const parsed = usernameSchema.safeParse(values);
+    if (!parsed.success) {
+      return;
+    }
 
     try {
-      const result = await checkUsernameMutation.mutateAsync(trimmed);
-      if (!result.available) {
-        setServerError(ENROLLMENT_ERROR_MESSAGES.UsernameTaken);
+      const state = await usernameMutation.mutateAsync({ username: parsed.data.username });
+      router.push(getEnrollmentStepRoute(state.publicId, 'PASSWORD'));
+    } catch (error) {
+      if (isCentrallyHandledEnrollmentError(error)) {
         return;
       }
 
-      setUsername(trimmed);
-      router.push(getEnrollmentStepRoute(publicId, 'PASSWORD'));
-    } catch (error) {
-      setServerError(getEnrollmentErrorMessage(error));
+      setServerError(getEnrollmentApiErrorMessage(error));
     }
   }
 
@@ -80,7 +78,7 @@ export function UsernameScreen() {
         }
         footer={
           <div className="flex items-center justify-end">
-            <NextButton label="بررسی نام کاربری" disabled={!canSubmit} />
+            <NextButton label="ثبت نام کاربری" disabled={!canSubmit} />
           </div>
         }
       >
@@ -91,7 +89,7 @@ export function UsernameScreen() {
         <Field
           label="نام کاربری"
           error={fieldError}
-          hint="با حرف انگلیسی شروع شود و حداقل ۵ کاراکتر باشد."
+          hint={VALIDATION_MESSAGES.usernameInvalid}
           icon={<Icons.usernameAt className="size-5" strokeWidth={1.75} />}
         >
           {(controlProps) => {

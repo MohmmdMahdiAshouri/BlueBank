@@ -12,7 +12,6 @@
       "env": [
         "PORT",
         "NEXT_PUBLIC_API_URL",
-        "NEXT_PUBLIC_ENROLLMENT_SERVICE",
         "NEXT_PUBLIC_FIXTURES",
         "NEXT_PUBLIC_BRAND_APP_NAME",
         "NEXT_PUBLIC_BRAND_SHORT_NAME",

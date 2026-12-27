@@ -7,7 +7,7 @@ import { OtpInput } from '@/components/ui/otp-input';
 import { ApiError } from '@/lib/api';
 import { extractDigits } from '@/lib/digits';
 import { useAppRouter } from '@/lib/navigation';
-import { useVerifyEnrollmentOtp } from '../api/enrollment-hooks';
+import { useVerifyEnrollmentOtp } from '../api/hooks';
 import { getEnrollmentApiErrorMessage } from '../messages';
 import { getEnrollmentStepRoute } from '../steps';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';

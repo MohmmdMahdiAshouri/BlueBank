@@ -12,8 +12,9 @@ const IRANIAN_MOBILE_REGEX = /^(?:0|(?:\+|00)?98)(9\d{9})$/;
 const PERSIAN_NAME_REGEX =
   /^[\u0621-\u0628\u062A-\u063A\u0641-\u0642\u0644-\u0648\u067E\u0686\u0698\u06A9\u06AF\u06CC \u200C]+$/;
 const INVALID_ZWNJ_SEQUENCE_REGEX = /^\u200C|\u200C$|\u200C{2,}| \u200C|\u200C /;
-const USERNAME_REGEX = /^[a-zA-Z][a-zA-Z0-9_.]{4,29}$/;
+const USERNAME_REGEX = /^[a-z][a-z0-9_]{3,29}$/;
 const REFERRAL_REGEX = /^[A-Z0-9]{6,20}$/;
+const OCCUPATION_CODE_REGEX = /^[A-Z0-9_]{2,64}$/;
 
 function normalizeArabicToPersianLetters(value: string): string {
   return value.replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9');
@@ -135,28 +136,30 @@ export const referralSchema = z.object({
 });
 
 export const usernameSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .refine((value) => USERNAME_REGEX.test(value), {
-      message: 'با حرف انگلیسی شروع شود و حداقل ۵ کاراکتر باشد.',
-    }),
+  username: z.string().trim().toLowerCase().regex(USERNAME_REGEX, {
+    message:
+      'نام کاربری باید ۴ تا ۳۰ کاراکتر بوده، با حرف انگلیسی شروع شود و فقط شامل حروف، اعداد و _ باشد.',
+  }),
 });
 
 export const passwordSchema = z.object({
   password: z
     .string()
-    .refine(
-      (value) =>
-        value.length >= 8 && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value),
-      {
-        message: 'رمز عبور باید تمام قوانین بالا را داشته باشد.',
-      },
-    ),
+    .min(8, { message: 'رمز عبور باید حداقل ۸ کاراکتر باشد.' })
+    .max(64, { message: 'رمز عبور نمی‌تواند بیشتر از ۶۴ کاراکتر باشد.' })
+    .refine((value) => /[A-Za-z]/.test(value), {
+      message: 'رمز عبور باید شامل حداقل یک حرف انگلیسی باشد.',
+    })
+    .refine((value) => /\d/.test(value), {
+      message: 'رمز عبور باید شامل حداقل یک عدد باشد.',
+    }),
 });
 
 export const jobSchema = z.object({
-  jobId: z.string().trim().min(1, { message: 'لطفاً شغل خود را انتخاب کنید.' }),
+  occupationCode: z
+    .string()
+    .trim()
+    .regex(OCCUPATION_CODE_REGEX, { message: 'لطفاً شغل خود را انتخاب کنید.' }),
 });
 
 export type PhoneFormValues = z.input<typeof phoneSchema>;

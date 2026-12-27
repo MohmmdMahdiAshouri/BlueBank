@@ -5,7 +5,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icons } from '@/components/ui/icons';
 import { isFixturesEnabled } from '@/env';
 import { useAppPathname, useAppRouter, useAppSearchParams } from '@/lib/navigation';
-import { useEnrollmentState } from '../api/enrollment-hooks';
+import { useEnrollmentState } from '../api/hooks';
 import { getEnrollmentApiErrorMessage } from '../messages';
 import { canAccessEnrollmentStep, parseEnrollmentRoute } from '../steps';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
@@ -17,6 +17,8 @@ export function EnrollmentRouteGuard({ children }: { children: ReactNode }) {
   const searchParams = useAppSearchParams();
   const acceptedTerms = useEnrollmentDraftStore((state) => state.acceptedTerms);
   const phone = useEnrollmentDraftStore((state) => state.phone);
+  const sessionNotice = useEnrollmentDraftStore((state) => state.sessionNotice);
+  const setPhone = useEnrollmentDraftStore((state) => state.setPhone);
   const hasHydrated = useEnrollmentDraftStore((state) => state.hasHydrated);
 
   const fixtureActive = isFixturesEnabled && Boolean(searchParams.get('fixture'));
@@ -32,6 +34,11 @@ export function EnrollmentRouteGuard({ children }: { children: ReactNode }) {
     }
 
     if (parsedDynamic) {
+      // Clear pre-verification phone once we have entered a verified enrollment route (D11).
+      if (phone) {
+        setPhone('');
+      }
+
       if (!stateQuery.data) {
         return;
       }
@@ -47,7 +54,7 @@ export function EnrollmentRouteGuard({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (pathname === '/enroll/phone' && !acceptedTerms) {
+    if (pathname === '/enroll/phone' && !acceptedTerms && !sessionNotice) {
       router.replace('/enroll/overview');
       return;
     }
@@ -69,6 +76,8 @@ export function EnrollmentRouteGuard({ children }: { children: ReactNode }) {
     pathname,
     phone,
     router,
+    sessionNotice,
+    setPhone,
     stateQuery.data,
   ]);
 
@@ -113,7 +122,7 @@ export function EnrollmentRouteGuard({ children }: { children: ReactNode }) {
     return null;
   }
 
-  if (pathname === '/enroll/phone' && !acceptedTerms) {
+  if (pathname === '/enroll/phone' && !acceptedTerms && !sessionNotice) {
     return null;
   }
 

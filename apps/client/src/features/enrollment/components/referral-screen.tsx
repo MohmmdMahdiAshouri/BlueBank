@@ -9,11 +9,10 @@ import { Icons } from '@/components/ui/icons';
 import { NextButton } from '@/components/ui/next-button';
 import { ApiError } from '@/lib/api';
 import { useAppRouter } from '@/lib/navigation';
-import { useSetReferralCode } from '../api/enrollment-hooks';
+import { useSetReferralCode } from '../api/hooks';
 import { getEnrollmentApiErrorMessage } from '../messages';
 import { referralSchema, type ReferralFormValues } from '../schemas/enrollment-schemas';
 import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
-import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 import { isCentrallyHandledEnrollmentError } from './enrollment-error-handler';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
@@ -23,8 +22,6 @@ export function ReferralScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
   const publicId = useEnrollmentPublicId();
-  const draftReferralCode = useEnrollmentDraftStore((state) => state.referralCode);
-  const setReferralCode = useEnrollmentDraftStore((state) => state.setReferralCode);
   const referralMutation = useSetReferralCode(publicId);
 
   const [serverError, setServerError] = useState<string | undefined>(() =>
@@ -37,7 +34,7 @@ export function ReferralScreen() {
     resolver: zodResolver(referralSchema),
     mode: 'onTouched',
     defaultValues: {
-      referralCode: fixture?.initialInput ?? draftReferralCode,
+      referralCode: fixture?.initialInput ?? '',
     },
   });
 
@@ -60,7 +57,6 @@ export function ReferralScreen() {
 
     try {
       const state = await referralMutation.mutateAsync({ referralCode: trimmed || null });
-      setReferralCode(trimmed);
       router.push(getEnrollmentStepRoute(state.publicId, 'USERNAME'));
     } catch (error) {
       if (isCentrallyHandledEnrollmentError(error)) {

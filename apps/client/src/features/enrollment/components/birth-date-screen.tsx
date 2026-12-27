@@ -8,12 +8,11 @@ import { JalaliDateWheel } from '@/components/ui/jalali-date-wheel';
 import { NextButton } from '@/components/ui/next-button';
 import { formatJalaliDate, parseJalaliDate, type JalaliDate } from '@/lib/jalali';
 import { useAppRouter } from '@/lib/navigation';
-import { useSetBirthDate } from '../api/enrollment-hooks';
+import { useSetBirthDate } from '../api/hooks';
 import { jalaliToGregorianIso } from '../api/mappers';
 import { getEnrollmentApiErrorMessage, VALIDATION_MESSAGES } from '../messages';
 import { createBirthDateSchema } from '../schemas/enrollment-schemas';
 import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
-import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 import { isCentrallyHandledEnrollmentError } from './enrollment-error-handler';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
@@ -25,12 +24,10 @@ export function BirthDateScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
   const publicId = useEnrollmentPublicId();
-  const draftBirthDate = useEnrollmentDraftStore((state) => state.birthDate);
-  const setBirthDate = useEnrollmentDraftStore((state) => state.setBirthDate);
   const birthDateMutation = useSetBirthDate(publicId);
 
   const [selected, setSelected] = useState<JalaliDate>(() => {
-    const initial = fixture?.draft?.birthDate ?? draftBirthDate;
+    const initial = fixture?.birthDate ?? '';
     return parseJalaliDate(initial) ?? DEFAULT_BIRTH_DATE;
   });
   const [serverError, setServerError] = useState<string | undefined>(undefined);
@@ -52,7 +49,6 @@ export function BirthDateScreen() {
     try {
       const birthDateIso = jalaliToGregorianIso(formatted);
       const state = await birthDateMutation.mutateAsync({ birthDate: birthDateIso });
-      setBirthDate(formatted);
       router.push(getEnrollmentStepRoute(state.publicId, 'REFERRAL_CODE'));
     } catch (error) {
       if (isCentrallyHandledEnrollmentError(error)) {

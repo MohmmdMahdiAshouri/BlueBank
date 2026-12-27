@@ -1,15 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import { VideoScreen } from '../components/video-screen';
-import { FIXTURE_PUBLIC_ID } from '../steps';
 import { FIXTURE_TEST_DATA, type VideoFixturePhase } from '../dev/fixtures';
+import { FIXTURE_PUBLIC_ID } from '../steps';
 import {
   COMMON_BASE_ARG_TYPES,
   createEnrollmentStoryParameters,
   EnrollmentFixtureFrame,
   ERROR_CODE_ARG_TYPE,
-  errorCodeToScenario,
   getFixtureDraft,
-  toErrorCode,
+  toApiErrorCode,
   VIDEO_PHASE_OPTIONS,
   type EnrollmentErrorControl,
   type FrameWidthOption,
@@ -23,6 +22,8 @@ interface VideoStoryArgs {
   errorCode: EnrollmentErrorControl;
   frameWidth: FrameWidthOption;
 }
+
+const VIDEO_ROUTE = `/enroll/${FIXTURE_PUBLIC_ID}/video`;
 
 const meta: Meta<VideoStoryArgs> = {
   title: 'Enrollment/E12 Video',
@@ -60,8 +61,7 @@ const meta: Meta<VideoStoryArgs> = {
         videoPhase: args.videoPhase,
         recordingSeconds: args.recordingSeconds,
         uploadProgress: args.uploadProgress,
-        errorCode: toErrorCode(args.errorCode),
-        scenario: errorCodeToScenario(args.errorCode),
+        apiErrorCode: toApiErrorCode(args.errorCode),
       }}
       frameWidth={args.frameWidth}
     >
@@ -75,81 +75,54 @@ type Story = StoryObj<VideoStoryArgs>;
 
 export const Opening: Story = {
   name: 'E12-video-opening',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-opening',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
+  parameters: createEnrollmentStoryParameters('E12-video-opening', VIDEO_ROUTE),
   args: { videoPhase: 'opening' },
 };
 
 export const Ready: Story = {
   name: 'E12-video-ready',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-ready',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
+  parameters: createEnrollmentStoryParameters('E12-video-ready', VIDEO_ROUTE),
   args: { videoPhase: 'ready' },
 };
 
 export const Recording: Story = {
   name: 'E12-video-recording',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-recording',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
+  parameters: createEnrollmentStoryParameters('E12-video-recording', VIDEO_ROUTE),
   args: { videoPhase: 'recording', recordingSeconds: 19 },
 };
 
 export const Review: Story = {
   name: 'E12-video-review',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-review',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
+  parameters: createEnrollmentStoryParameters('E12-video-review', VIDEO_ROUTE),
   args: { videoPhase: 'review' },
 };
 
 export const ConfirmDialog: Story = {
   name: 'E12-video-confirm',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-confirm',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
+  parameters: createEnrollmentStoryParameters('E12-video-confirm', VIDEO_ROUTE),
   args: { videoPhase: 'confirm' },
 };
 
 export const Sending: Story = {
   name: 'E12-video-sending',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-sending',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
-  args: { videoPhase: 'sending', uploadProgress: 0 },
+  parameters: createEnrollmentStoryParameters('E12-video-sending', VIDEO_ROUTE),
+  args: { videoPhase: 'sending', uploadProgress: 45 },
 };
 
 export const Failed: Story = {
   name: 'E12-video-failed',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-failed',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
-  args: { videoPhase: 'failed', errorCode: 'Network' },
+  parameters: createEnrollmentStoryParameters('E12-video-failed', VIDEO_ROUTE),
+  args: { videoPhase: 'failed', errorCode: 'NETWORK' },
 };
 
 export const PermissionDenied: Story = {
   name: 'E12-video-permission-denied',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-permission-denied',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
+  parameters: createEnrollmentStoryParameters('E12-video-permission-denied', VIDEO_ROUTE),
   args: { videoPhase: 'permission-denied' },
 };
 
 export const NoMicrophone: Story = {
   name: 'E12-video-no-microphone',
-  parameters: createEnrollmentStoryParameters(
-    'E12-video-no-microphone',
-    `/enroll/${FIXTURE_PUBLIC_ID}/video`,
-  ),
+  parameters: createEnrollmentStoryParameters('E12-video-no-microphone', VIDEO_ROUTE),
   args: { videoPhase: 'no-microphone' },
 };

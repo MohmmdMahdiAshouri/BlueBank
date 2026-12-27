@@ -1,10 +1,38 @@
+import type { Occupation } from '@repo/contracts';
 import { isFixturesEnabled } from '@/env';
 import type { SharedApiErrorCode } from '@/lib/api';
-import type { ApplicationStatus, EnrollmentErrorCode, EnrollmentScenario } from '../api/types';
 import { FIXTURE_PUBLIC_ID } from '../steps';
 import type { EnrollmentDraftState } from '../store/enrollment-draft-store';
 
 export const PINNED_FIXTURE_DATE = new Date('2026-04-01T12:00:00Z');
+
+export const FIXTURE_OCCUPATIONS: readonly Occupation[] = [
+  { code: 'PUBLIC_SECTOR_EMPLOYEE', title: 'کارمند بخش دولتی', category: 'مشاغل کارمندی و دولتی' },
+  {
+    code: 'PRIVATE_SECTOR_EMPLOYEE',
+    title: 'کارمند بخش خصوصی',
+    category: 'مشاغل کارمندی و دولتی',
+  },
+  {
+    code: 'TEACHER_ACADEMIC',
+    title: 'معلم / فرهنگی / استاد دانشگاه',
+    category: 'مشاغل کارمندی و دولتی',
+  },
+  {
+    code: 'SOFTWARE_IT_SPECIALIST',
+    title: 'برنامه‌نویس / متخصص فناوری اطلاعات (IT)',
+    category: 'مشاغل آزاد، تخصصی و فنی',
+  },
+  { code: 'ENGINEER', title: 'مهندس', category: 'مشاغل آزاد، تخصصی و فنی' },
+  {
+    code: 'MEDICAL_STAFF',
+    title: 'پزشک / پرستار / کادر درمان',
+    category: 'مشاغل آزاد، تخصصی و فنی',
+  },
+  { code: 'SELF_EMPLOYED', title: 'شغل آزاد / خویش‌فرما', category: 'مشاغل آزاد، تخصصی و فنی' },
+  { code: 'UNIVERSITY_STUDENT', title: 'دانشجو', category: 'سایر وضعیت‌ها' },
+  { code: 'OTHER', title: 'سایر', category: 'سایر وضعیت‌ها' },
+];
 
 export const FIXTURE_TEST_DATA = {
   phone: '09123456789',
@@ -25,8 +53,7 @@ export const FIXTURE_TEST_DATA = {
   passwordValid: 'Blubank2026',
   jobSearchEmpty: 'فضانورد',
   jobSearchTerm: 'مهندس',
-  selectedJobId: 'employee',
-  selectedJobTitle: 'کارمند / کارشناس',
+  selectedOccupationCode: 'PRIVATE_SECTOR_EMPLOYEE',
 } as const;
 
 export type VideoFixturePhase =
@@ -40,24 +67,23 @@ export type VideoFixturePhase =
   | 'permission-denied'
   | 'no-microphone';
 
-export type StatusFixturePhase = 'loading' | ApplicationStatus | 'error';
+export type StatusFixturePhase = 'loading' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | 'error';
 
 export interface EnrollmentFixtureConfig {
   id: string;
   draft?: Partial<Omit<EnrollmentDraftState, 'hasHydrated'>>;
-  scenario?: EnrollmentScenario;
   supportSheetOpen?: boolean;
   initialInput?: string;
   touched?: boolean;
   focus?: boolean;
   isPending?: boolean;
-  errorCode?: EnrollmentErrorCode;
   apiErrorCode?: SharedApiErrorCode;
-  errorMessageOverride?: string;
   firstName?: string;
   lastName?: string;
+  birthDate?: string;
   passwordRevealed?: boolean;
   jobSearch?: string;
+  occupationCode?: string;
   videoPhase?: VideoFixturePhase;
   recordingSeconds?: number;
   uploadProgress?: number;
@@ -67,30 +93,14 @@ export interface EnrollmentFixtureConfig {
 
 const VERIFIED_DRAFT: Partial<Omit<EnrollmentDraftState, 'hasHydrated'>> = {
   acceptedTerms: true,
-  phone: FIXTURE_TEST_DATA.phone,
-  phoneVerified: true,
-  challengeId: 'chl_fixture',
   enrollmentId: FIXTURE_PUBLIC_ID,
 };
 
 const IDENTITY_DRAFT: Partial<Omit<EnrollmentDraftState, 'hasHydrated'>> = {
   ...VERIFIED_DRAFT,
-  nationalId: FIXTURE_TEST_DATA.nationalId,
   firstName: FIXTURE_TEST_DATA.firstName,
   lastName: FIXTURE_TEST_DATA.lastName,
   fullName: FIXTURE_TEST_DATA.fullName,
-  birthDate: FIXTURE_TEST_DATA.birthDate,
-};
-
-const CREDENTIALS_DRAFT: Partial<Omit<EnrollmentDraftState, 'hasHydrated'>> = {
-  ...IDENTITY_DRAFT,
-  username: FIXTURE_TEST_DATA.usernameTaken,
-};
-
-const JOB_DRAFT: Partial<Omit<EnrollmentDraftState, 'hasHydrated'>> = {
-  ...CREDENTIALS_DRAFT,
-  jobId: FIXTURE_TEST_DATA.selectedJobId,
-  jobTitle: FIXTURE_TEST_DATA.selectedJobTitle,
 };
 
 export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
@@ -136,37 +146,37 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
   // E04 OTP
   'E04-otp': {
     id: 'E04-otp',
-    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
+    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone },
     initialInput: '',
     focus: true,
   },
   'E04-otp-partial': {
     id: 'E04-otp-partial',
-    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
+    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone },
     initialInput: FIXTURE_TEST_DATA.otpPartial,
     focus: true,
   },
   'E04-otp-verifying': {
     id: 'E04-otp-verifying',
-    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
+    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone },
     initialInput: FIXTURE_TEST_DATA.otpCode,
     isPending: true,
   },
   'E04-otp-error': {
     id: 'E04-otp-error',
-    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
+    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone },
     initialInput: FIXTURE_TEST_DATA.otpCode,
     apiErrorCode: 'INVALID_OR_EXPIRED_OTP',
   },
   'E04-otp-network-error': {
     id: 'E04-otp-network-error',
-    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
+    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone },
     initialInput: FIXTURE_TEST_DATA.otpCode,
     apiErrorCode: 'NETWORK',
   },
   'E04-otp-rate-limited': {
     id: 'E04-otp-rate-limited',
-    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone, phoneVerified: false },
+    draft: { acceptedTerms: true, phone: FIXTURE_TEST_DATA.phone },
     initialInput: FIXTURE_TEST_DATA.otpCode,
     apiErrorCode: 'OTP_VERIFY_ATTEMPTS_EXCEEDED',
   },
@@ -188,13 +198,13 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
   // E06 Full Name
   'E06-full-name': {
     id: 'E06-full-name',
-    draft: { ...VERIFIED_DRAFT, nationalId: FIXTURE_TEST_DATA.nationalId },
+    draft: VERIFIED_DRAFT,
     firstName: '',
     lastName: '',
   },
   'E06-full-name-filled': {
     id: 'E06-full-name-filled',
-    draft: { ...VERIFIED_DRAFT, nationalId: FIXTURE_TEST_DATA.nationalId },
+    draft: VERIFIED_DRAFT,
     firstName: FIXTURE_TEST_DATA.firstName,
     lastName: FIXTURE_TEST_DATA.lastName,
   },
@@ -203,6 +213,7 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
   'E07-birth-date': {
     id: 'E07-birth-date',
     draft: IDENTITY_DRAFT,
+    birthDate: FIXTURE_TEST_DATA.birthDate,
     referenceDate: PINNED_FIXTURE_DATE,
   },
 
@@ -250,127 +261,120 @@ export const ENROLLMENT_FIXTURES: Record<string, EnrollmentFixtureConfig> = {
     id: 'E09-username-taken',
     draft: IDENTITY_DRAFT,
     initialInput: FIXTURE_TEST_DATA.usernameTaken,
-    scenario: 'username-taken',
-    errorCode: 'UsernameTaken',
+    apiErrorCode: 'USERNAME_TAKEN',
   },
 
   // E10 Password
-  'E10-password': { id: 'E10-password', draft: CREDENTIALS_DRAFT, initialInput: '' },
+  'E10-password': { id: 'E10-password', draft: IDENTITY_DRAFT, initialInput: '' },
   'E10-password-partial': {
     id: 'E10-password-partial',
-    draft: CREDENTIALS_DRAFT,
+    draft: IDENTITY_DRAFT,
     initialInput: FIXTURE_TEST_DATA.passwordPartial,
   },
   'E10-password-valid': {
     id: 'E10-password-valid',
-    draft: CREDENTIALS_DRAFT,
+    draft: IDENTITY_DRAFT,
     initialInput: FIXTURE_TEST_DATA.passwordValid,
   },
   'E10-password-revealed': {
     id: 'E10-password-revealed',
-    draft: CREDENTIALS_DRAFT,
+    draft: IDENTITY_DRAFT,
     initialInput: FIXTURE_TEST_DATA.passwordValid,
     passwordRevealed: true,
   },
   'E10-password-error': {
     id: 'E10-password-error',
-    draft: CREDENTIALS_DRAFT,
+    draft: IDENTITY_DRAFT,
     initialInput: FIXTURE_TEST_DATA.passwordValid,
-    scenario: 'username-taken',
-    errorCode: 'UsernameTaken',
+    apiErrorCode: 'NETWORK',
   },
 
   // E11 Job
-  'E11-job': { id: 'E11-job', draft: { ...CREDENTIALS_DRAFT, jobId: '', jobTitle: '' } },
+  'E11-job': { id: 'E11-job', draft: IDENTITY_DRAFT, occupationCode: '' },
   'E11-job-search': {
     id: 'E11-job-search',
-    draft: { ...CREDENTIALS_DRAFT, jobId: '', jobTitle: '' },
+    draft: IDENTITY_DRAFT,
     jobSearch: FIXTURE_TEST_DATA.jobSearchTerm,
     focus: true,
   },
   'E11-job-search-empty': {
     id: 'E11-job-search-empty',
-    draft: { ...CREDENTIALS_DRAFT, jobId: '', jobTitle: '' },
+    draft: IDENTITY_DRAFT,
     jobSearch: FIXTURE_TEST_DATA.jobSearchEmpty,
     focus: true,
   },
-  'E11-job-selected': { id: 'E11-job-selected', draft: JOB_DRAFT },
+  'E11-job-selected': {
+    id: 'E11-job-selected',
+    draft: IDENTITY_DRAFT,
+    occupationCode: FIXTURE_TEST_DATA.selectedOccupationCode,
+  },
   'E11-job-error': {
     id: 'E11-job-error',
-    draft: JOB_DRAFT,
-    scenario: 'network',
-    errorCode: 'Network',
+    draft: IDENTITY_DRAFT,
+    occupationCode: FIXTURE_TEST_DATA.selectedOccupationCode,
+    apiErrorCode: 'NETWORK',
   },
 
   // E12 Video
-  'E12-video-opening': { id: 'E12-video-opening', draft: JOB_DRAFT, videoPhase: 'opening' },
-  'E12-video-ready': { id: 'E12-video-ready', draft: JOB_DRAFT, videoPhase: 'ready' },
+  'E12-video-opening': { id: 'E12-video-opening', draft: IDENTITY_DRAFT, videoPhase: 'opening' },
+  'E12-video-ready': { id: 'E12-video-ready', draft: IDENTITY_DRAFT, videoPhase: 'ready' },
   'E12-video-recording': {
     id: 'E12-video-recording',
-    draft: JOB_DRAFT,
+    draft: IDENTITY_DRAFT,
     videoPhase: 'recording',
     recordingSeconds: 19,
   },
-  'E12-video-review': { id: 'E12-video-review', draft: JOB_DRAFT, videoPhase: 'review' },
-  'E12-video-confirm': { id: 'E12-video-confirm', draft: JOB_DRAFT, videoPhase: 'confirm' },
+  'E12-video-review': { id: 'E12-video-review', draft: IDENTITY_DRAFT, videoPhase: 'review' },
+  'E12-video-confirm': { id: 'E12-video-confirm', draft: IDENTITY_DRAFT, videoPhase: 'confirm' },
   'E12-video-sending': {
     id: 'E12-video-sending',
-    draft: JOB_DRAFT,
+    draft: IDENTITY_DRAFT,
     videoPhase: 'sending',
-    uploadProgress: 0,
+    uploadProgress: 45,
   },
   'E12-video-failed': {
     id: 'E12-video-failed',
-    draft: JOB_DRAFT,
+    draft: IDENTITY_DRAFT,
     videoPhase: 'failed',
-    errorCode: 'Network',
+    apiErrorCode: 'NETWORK',
   },
   'E12-video-permission-denied': {
     id: 'E12-video-permission-denied',
-    draft: JOB_DRAFT,
+    draft: IDENTITY_DRAFT,
     videoPhase: 'permission-denied',
   },
   'E12-video-no-microphone': {
     id: 'E12-video-no-microphone',
-    draft: JOB_DRAFT,
+    draft: IDENTITY_DRAFT,
     videoPhase: 'no-microphone',
   },
 
   // E13 Status
   'E13-status-loading': {
     id: 'E13-status-loading',
-    draft: { ...JOB_DRAFT, submitted: true, applicationStatus: 'pending' },
+    draft: IDENTITY_DRAFT,
     statusPhase: 'loading',
   },
   'E13-status-pending': {
     id: 'E13-status-pending',
-    draft: { ...JOB_DRAFT, submitted: true, applicationStatus: 'pending' },
-    scenario: 'status-pending',
-    statusPhase: 'pending',
+    draft: IDENTITY_DRAFT,
+    statusPhase: 'PENDING_REVIEW',
   },
   'E13-status-approved': {
     id: 'E13-status-approved',
-    draft: { ...JOB_DRAFT, submitted: true, applicationStatus: 'approved' },
-    scenario: 'status-approved',
-    statusPhase: 'approved',
+    draft: IDENTITY_DRAFT,
+    statusPhase: 'APPROVED',
   },
   'E13-status-rejected': {
     id: 'E13-status-rejected',
-    draft: {
-      ...JOB_DRAFT,
-      submitted: true,
-      applicationStatus: 'rejected',
-      rejectionReason: 'چهره در ویدیو به‌وضوح دیده نمی‌شود.',
-    },
-    scenario: 'status-rejected',
-    statusPhase: 'rejected',
+    draft: IDENTITY_DRAFT,
+    statusPhase: 'REJECTED',
   },
   'E13-status-error': {
     id: 'E13-status-error',
-    draft: { ...JOB_DRAFT, submitted: true, applicationStatus: 'pending' },
-    scenario: 'status-error',
+    draft: IDENTITY_DRAFT,
     statusPhase: 'error',
-    errorCode: 'Network',
+    apiErrorCode: 'NETWORK',
   },
 };
 

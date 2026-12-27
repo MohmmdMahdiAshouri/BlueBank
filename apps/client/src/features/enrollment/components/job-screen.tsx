@@ -2,17 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppHeader } from '@/components/layout/app-header';
+import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Icons } from '@/components/ui/icons';
 import { PrimaryButton } from '@/components/ui/primary-button';
+import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useAppRouter } from '@/lib/navigation';
-import { useSaveJob } from '../api/hooks';
-import { EnrollmentError } from '../api/types';
-import { filterJobs } from '../data/jobs';
-import { getEnrollmentErrorMessage } from '../messages';
+import { useEnrollmentOccupations, useSetOccupation } from '../api/hooks';
+import { FIXTURE_OCCUPATIONS } from '../dev/fixtures';
+import { getEnrollmentApiErrorMessage } from '../messages';
 import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
-import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
+import { isCentrallyHandledEnrollmentError } from './enrollment-error-handler';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
 import { useEnrollmentPublicId } from './use-enrollment-public-id';
@@ -21,46 +22,57 @@ export function JobScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
   const publicId = useEnrollmentPublicId();
-  const draftJobId = useEnrollmentDraftStore((state) => state.jobId);
-  const draftJobTitle = useEnrollmentDraftStore((state) => state.jobTitle);
-  const setJob = useEnrollmentDraftStore((state) => state.setJob);
-  const saveJobMutation = useSaveJob();
+  const occupationsQuery = useEnrollmentOccupations({ enabled: !fixture });
+  const occupationMutation = useSetOccupation(publicId);
 
   const [query, setQuery] = useState(() => fixture?.jobSearch ?? '');
-  const [selectedId, setSelectedId] = useState<string>(() => fixture?.draft?.jobId ?? draftJobId);
-  const [selectedTitle, setSelectedTitle] = useState<string>(
-    () => fixture?.draft?.jobTitle ?? draftJobTitle,
-  );
+  const [selectedCode, setSelectedCode] = useState<string>(() => fixture?.occupationCode ?? '');
   const [serverError, setServerError] = useState<string | undefined>(() =>
-    fixture?.errorCode
-      ? getEnrollmentErrorMessage(new EnrollmentError(fixture.errorCode))
+    fixture?.apiErrorCode
+      ? getEnrollmentApiErrorMessage(new ApiError(fixture.apiErrorCode))
       : undefined,
   );
 
   const selectedItemRef = useRef<HTMLButtonElement | null>(null);
-  const visibleJobs = useMemo(() => filterJobs(query), [query]);
-  const canSubmit = Boolean(selectedId) && !saveJobMutation.isPending;
+
+  const visibleOccupations = useMemo(() => {
+    const allOccupations = fixture ? FIXTURE_OCCUPATIONS : (occupationsQuery.data ?? []);
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return allOccupations;
+    }
+
+    return allOccupations.filter(
+      (item) => item.title.includes(trimmed) || item.category.includes(trimmed),
+    );
+  }, [fixture, occupationsQuery.data, query]);
+
+  const canSubmit =
+    Boolean(selectedCode) && !occupationMutation.isPending && !occupationsQuery.isPending;
 
   useEffect(() => {
-    if (!selectedId || fixture?.id === 'E11-job-error') {
+    if (!selectedCode || fixture?.id === 'E11-job-error') {
       return;
     }
 
     selectedItemRef.current?.scrollIntoView({ block: 'end' });
-  }, [fixture?.id, selectedId]);
+  }, [fixture?.id, selectedCode]);
 
   async function handleConfirm() {
-    if (!selectedId || saveJobMutation.isPending) {
+    if (!selectedCode || occupationMutation.isPending) {
       return;
     }
 
     setServerError(undefined);
     try {
-      await saveJobMutation.mutateAsync({ jobId: selectedId, jobTitle: selectedTitle });
-      setJob(selectedId, selectedTitle);
-      router.push(getEnrollmentStepRoute(publicId, 'VIDEO_VERIFICATION'));
+      const state = await occupationMutation.mutateAsync({ occupationCode: selectedCode });
+      router.push(getEnrollmentStepRoute(state.publicId, 'VIDEO_VERIFICATION'));
     } catch (error) {
-      setServerError(getEnrollmentErrorMessage(error));
+      if (isCentrallyHandledEnrollmentError(error)) {
+        return;
+      }
+
+      setServerError(getEnrollmentApiErrorMessage(error));
     }
   }
 
@@ -72,7 +84,7 @@ export function JobScreen() {
       contentClassName="flex flex-col overflow-hidden"
       footer={
         <div className="flex flex-col">
-          <PrimaryButton disabled={!canSubmit} onClick={handleConfirm}>
+          <PrimaryButton disabled={!canSubmit} onClick={() => void handleConfirm()}>
             تایید و ادامه
           </PrimaryButton>
           {serverError ? (
@@ -119,23 +131,35 @@ export function JobScreen() {
       </h2>
 
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {visibleJobs.length === 0 ? (
+        {!fixture && occupationsQuery.isPending ? (
+          <p className="py-12 text-center text-sm text-muted-foreground">
+            در حال دریافت لیست مشاغل...
+          </p>
+        ) : !fixture && occupationsQuery.isError ? (
+          <div className="flex flex-col items-center gap-3 py-12 text-center">
+            <p role="alert" className="text-sm text-destructive">
+              {getEnrollmentApiErrorMessage(occupationsQuery.error)}
+            </p>
+            <Button variant="quiet" size="sm" onClick={() => void occupationsQuery.refetch()}>
+              تلاش دوباره
+            </Button>
+          </div>
+        ) : visibleOccupations.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">شغلی پیدا نشد.</p>
         ) : (
           <ul role="listbox" aria-label="لیست مشاغل" className="flex flex-col">
-            {visibleJobs.map((job) => {
-              const isSelected = job.id === selectedId;
+            {visibleOccupations.map((job) => {
+              const isSelected = job.code === selectedCode;
 
               return (
-                <li key={job.id}>
+                <li key={job.code}>
                   <button
                     ref={isSelected ? selectedItemRef : null}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => {
-                      setSelectedId(job.id);
-                      setSelectedTitle(job.title);
+                      setSelectedCode(job.code);
                       setServerError(undefined);
                     }}
                     className={cn(

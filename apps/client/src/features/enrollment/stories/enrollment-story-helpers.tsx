@@ -1,13 +1,11 @@
-import type { SharedApiErrorCode } from '@/lib/api';
 import type { ArgTypes, Parameters } from '@storybook/nextjs';
 import { useEffect, type ComponentType } from 'react';
-import { setMockEnrollmentScenario } from '../api';
-import type { EnrollmentErrorCode, EnrollmentScenario } from '../api/types';
+import type { SharedApiErrorCode } from '@/lib/api';
 import { EnrollmentLayout } from '../components/enrollment-layout';
 import { EnrollmentFixtureContext } from '../components/use-enrollment-fixture';
-import { ENROLLMENT_JOBS } from '../data/jobs';
 import {
   ENROLLMENT_FIXTURES,
+  FIXTURE_OCCUPATIONS,
   type EnrollmentFixtureConfig,
   type StatusFixturePhase,
   type VideoFixturePhase,
@@ -15,22 +13,33 @@ import {
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 
 export type FrameWidthOption = 'auto' | '390px' | '448px';
-export type EnrollmentErrorControl = 'none' | EnrollmentErrorCode;
+export type EnrollmentErrorControl = 'none' | SharedApiErrorCode;
 
 export const FRAME_WIDTH_OPTIONS: readonly FrameWidthOption[] = ['auto', '390px', '448px'];
 
 export const ERROR_CODE_OPTIONS: readonly EnrollmentErrorControl[] = [
   'none',
-  'InvalidCode',
-  'RateLimited',
-  'UsernameTaken',
-  'ReferralUnknown',
-  'NationalIdTaken',
-  'VideoTooLarge',
-  'Locked',
-  'Network',
-  'Timeout',
-  'Unknown',
+  'VALIDATION_FAILED',
+  'CHALLENGE_COOLDOWN_ACTIVE',
+  'CHALLENGE_HOURLY_LIMIT_EXCEEDED',
+  'OTP_VERIFY_ATTEMPTS_EXCEEDED',
+  'INVALID_OR_EXPIRED_OTP',
+  'ENROLLMENT_ALREADY_ACTIVE',
+  'ENROLLMENT_NOT_FOUND',
+  'ENROLLMENT_EXPIRED',
+  'NATIONAL_CODE_TAKEN',
+  'USERNAME_TAKEN',
+  'INVALID_OCCUPATION',
+  'ENROLLMENT_STEP_NOT_ALLOWED',
+  'ENROLLMENT_CHANGED',
+  'ENROLLMENT_LOCKED',
+  'VIDEO_REQUIRED',
+  'VIDEO_TOO_LARGE',
+  'VIDEO_TYPE_NOT_ALLOWED',
+  'RATE_LIMITED',
+  'NETWORK',
+  'TIMEOUT',
+  'UNKNOWN',
 ];
 
 export const VIDEO_PHASE_OPTIONS: readonly VideoFixturePhase[] = [
@@ -47,13 +56,16 @@ export const VIDEO_PHASE_OPTIONS: readonly VideoFixturePhase[] = [
 
 export const STATUS_PHASE_OPTIONS: readonly StatusFixturePhase[] = [
   'loading',
-  'pending',
-  'approved',
-  'rejected',
+  'PENDING_REVIEW',
+  'APPROVED',
+  'REJECTED',
   'error',
 ];
 
-export const JOB_ID_OPTIONS: readonly string[] = ['', ...ENROLLMENT_JOBS.map((job) => job.id)];
+export const OCCUPATION_CODE_OPTIONS: readonly string[] = [
+  '',
+  ...FIXTURE_OCCUPATIONS.map((item) => item.code),
+];
 
 export const FRAME_WIDTH_ARG_TYPE = {
   control: { type: 'inline-radio' },
@@ -64,84 +76,19 @@ export const FRAME_WIDTH_ARG_TYPE = {
 export const ERROR_CODE_ARG_TYPE = {
   control: { type: 'select' },
   options: [...ERROR_CODE_OPTIONS],
-  description: 'کد خطای سرور برای نمایش پیام خطای متناظر',
+  description: 'کد خطای API برای نمایش پیام فارسی متناظر',
 } as const;
 
 export const COMMON_BASE_ARG_TYPES: ArgTypes<{ frameWidth: FrameWidthOption }> = {
   frameWidth: FRAME_WIDTH_ARG_TYPE,
 };
 
-export function toErrorCode(value: EnrollmentErrorControl): EnrollmentErrorCode | undefined {
-  return value === 'none' ? undefined : value;
-}
-
 export function toApiErrorCode(value: EnrollmentErrorControl): SharedApiErrorCode | undefined {
-  switch (value) {
-    case 'none':
-      return undefined;
-    case 'InvalidCode':
-      return 'INVALID_OR_EXPIRED_OTP';
-    case 'RateLimited':
-      return 'RATE_LIMITED';
-    case 'UsernameTaken':
-      return 'USERNAME_TAKEN';
-    case 'ReferralUnknown':
-      return 'VALIDATION_FAILED';
-    case 'NationalIdTaken':
-      return 'NATIONAL_CODE_TAKEN';
-    case 'VideoTooLarge':
-      return 'VIDEO_TOO_LARGE';
-    case 'Locked':
-      return 'ENROLLMENT_LOCKED';
-    case 'Network':
-      return 'NETWORK';
-    case 'Timeout':
-      return 'TIMEOUT';
-    case 'Unknown':
-      return 'UNKNOWN';
-  }
-}
-
-export function errorCodeToScenario(
-  value: EnrollmentErrorControl,
-  fallback: EnrollmentScenario = 'default',
-): EnrollmentScenario {
-  switch (value) {
-    case 'InvalidCode':
-      return 'invalid-code';
-    case 'RateLimited':
-      return 'rate-limited';
-    case 'UsernameTaken':
-      return 'username-taken';
-    case 'ReferralUnknown':
-      return 'referral-unknown';
-    case 'NationalIdTaken':
-      return 'national-id-taken';
-    case 'VideoTooLarge':
-      return 'video-too-large';
-    case 'Locked':
-      return 'locked';
-    case 'Network':
-      return 'network';
-    case 'Timeout':
-      return 'timeout';
-    case 'Unknown':
-      return 'unknown';
-    case 'none':
-      return fallback;
-  }
+  return value === 'none' ? undefined : value;
 }
 
 export function getFixtureDraft(fixtureId: string) {
   return ENROLLMENT_FIXTURES[fixtureId]?.draft ?? {};
-}
-
-export function findJobTitle(jobId: string): string {
-  if (!jobId) {
-    return '';
-  }
-
-  return ENROLLMENT_JOBS.find((job) => job.id === jobId)?.title ?? '';
 }
 
 export function createEnrollmentStoryParameters(fixtureId: string, pathname: string): Parameters {
@@ -174,13 +121,14 @@ export function EnrollmentFixtureFrame({
     touched: fixture.touched,
     focus: fixture.focus,
     isPending: fixture.isPending,
-    errorCode: fixture.errorCode,
     apiErrorCode: fixture.apiErrorCode,
     firstName: fixture.firstName,
     lastName: fixture.lastName,
+    birthDate: fixture.birthDate,
     supportSheetOpen: fixture.supportSheetOpen,
     passwordRevealed: fixture.passwordRevealed,
     jobSearch: fixture.jobSearch,
+    occupationCode: fixture.occupationCode,
     videoPhase: fixture.videoPhase,
     recordingSeconds: fixture.recordingSeconds,
     uploadProgress: fixture.uploadProgress,
@@ -191,12 +139,11 @@ export function EnrollmentFixtureFrame({
   useEffect(() => {
     if (fixture.draft) {
       useEnrollmentDraftStore.getState().hydrateFromFixture(fixture.draft);
-    } else {
-      useEnrollmentDraftStore.getState().reset();
-      useEnrollmentDraftStore.getState().setHasHydrated(true);
+      return;
     }
 
-    setMockEnrollmentScenario(fixture.scenario ?? 'default');
+    useEnrollmentDraftStore.getState().reset();
+    useEnrollmentDraftStore.getState().setHasHydrated(true);
   }, [fixture]);
 
   const widthClass =

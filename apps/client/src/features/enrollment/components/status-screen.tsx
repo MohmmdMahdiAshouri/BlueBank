@@ -7,70 +7,54 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Icons } from '@/components/ui/icons';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { brand } from '@/config/brand';
-import { maskPhoneNumber } from '@/lib/digits';
+import { ApiError } from '@/lib/api';
 import { useAppRouter } from '@/lib/navigation';
-import { useEnrollmentStatus, useRestartEnrollment } from '../api/hooks';
-import { EnrollmentError } from '../api/types';
-import { getEnrollmentErrorMessage } from '../messages';
-import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
+import { useEnrollmentState } from '../api/hooks';
+import { getEnrollmentApiErrorMessage } from '../messages';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
+import { useEnrollmentPublicId } from './use-enrollment-public-id';
+
+const PENDING_REVIEW_POLL_MS = 30_000;
 
 export function StatusScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
-  const draft = useEnrollmentDraftStore();
-  const restartMutation = useRestartEnrollment();
+  const publicId = useEnrollmentPublicId();
 
-  const shouldFetch = !fixture;
-  const statusQuery = useEnrollmentStatus(draft.enrollmentId ?? undefined, shouldFetch);
+  const statusQuery = useEnrollmentState(publicId, {
+    enabled: !fixture,
+    refetchInterval: (query) =>
+      query.state.data?.status === 'PENDING_REVIEW' ? PENDING_REVIEW_POLL_MS : false,
+  });
 
   const phase =
     fixture?.statusPhase ??
-    (statusQuery.isLoading
+    (statusQuery.isPending
       ? 'loading'
       : statusQuery.isError
         ? 'error'
-        : (statusQuery.data?.status ?? draft.applicationStatus ?? 'pending'));
+        : (statusQuery.data?.status ?? 'PENDING_REVIEW'));
 
-  const maskedPhone =
-    statusQuery.data?.maskedPhone ?? maskPhoneNumber(fixture?.draft?.phone ?? draft.phone);
-  const username = statusQuery.data?.username ?? fixture?.draft?.username ?? draft.username;
-  const rejectionReason =
-    statusQuery.data?.rejectionReason ??
-    fixture?.draft?.rejectionReason ??
-    draft.rejectionReason ??
-    'چهره در ویدیو به‌وضوح دیده نمی‌شود.';
-
-  const errorMessage = fixture?.errorCode
-    ? getEnrollmentErrorMessage(new EnrollmentError(fixture.errorCode))
-    : getEnrollmentErrorMessage(statusQuery.error);
-
-  async function handleRestart() {
-    await restartMutation.mutateAsync();
-    draft.reset();
-    router.push('/enroll/overview');
-  }
+  const errorMessage = fixture?.apiErrorCode
+    ? getEnrollmentApiErrorMessage(new ApiError(fixture.apiErrorCode))
+    : getEnrollmentApiErrorMessage(statusQuery.error);
 
   return (
     <EnrollmentStepFrame
       header={<AppHeader center={<BrandWordmark />} />}
       contentClassName="flex flex-col items-center justify-center text-center"
       footer={
-        phase === 'approved' ? (
+        phase === 'APPROVED' ? (
           <PrimaryButton onClick={() => router.push('/')}>
             ورود به <BrandText>{brand.shortName}</BrandText>
-          </PrimaryButton>
-        ) : phase === 'rejected' ? (
-          <PrimaryButton disabled={restartMutation.isPending} onClick={() => void handleRestart()}>
-            شروع دوباره
           </PrimaryButton>
         ) : undefined
       }
     >
       {phase === 'loading' ? (
         <p className="text-sm text-muted-foreground">در حال بررسی وضعیت...</p>
-      ) : phase === 'approved' ? (
+      ) : phase === 'APPROVED' ? (
         <div className="flex flex-col items-center gap-2.5">
           <div
             aria-hidden="true"
@@ -80,12 +64,10 @@ export function StatusScreen() {
           </div>
           <h2 className="text-base font-bold leading-6 text-foreground">حساب شما باز شد</h2>
           <p className="text-xs leading-5 text-muted-foreground">
-            حالا می‌توانید با نام کاربری{' '}
-            <span className="latin-digits font-semibold text-foreground">{username}</span> و رمزی که
-            انتخاب کرده‌اید وارد شوید.
+            درخواست افتتاح حساب شما تایید شده است و هم‌اکنون می‌توانید وارد حساب خود شوید.
           </p>
         </div>
-      ) : phase === 'rejected' ? (
+      ) : phase === 'REJECTED' ? (
         <div className="flex flex-col items-center gap-2.5">
           <div
             aria-hidden="true"
@@ -94,13 +76,11 @@ export function StatusScreen() {
             <Icons.statusRejected className="size-7" strokeWidth={1.75} />
           </div>
           <h2 className="text-base font-bold leading-6 text-foreground">درخواست شما تایید نشد</h2>
-          <p className="text-xs leading-5 text-muted-foreground">{rejectionReason}</p>
           <p className="text-xs leading-5 text-muted-foreground">
-            می‌توانید دوباره از ابتدا درخواست بدهید. نام کاربری‌ای که انتخاب کرده بودید آزاد شده
-            است.
+            برای بررسی بیشتر می‌توانید با پشتیبانی تماس بگیرید.
           </p>
         </div>
-      ) : phase === 'pending' ? (
+      ) : phase === 'PENDING_REVIEW' ? (
         <div className="flex flex-col items-center gap-2.5">
           <div
             aria-hidden="true"
@@ -112,13 +92,8 @@ export function StatusScreen() {
             در حال بررسی اطلاعات شما
           </h2>
           <p className="text-xs leading-5 text-muted-foreground">
-            ویدیو و اطلاعات شما دریافت شد و در حال بررسی است. نتیجه را با پیامک به شمارهٔ{' '}
-            <bdi>{maskedPhone}</bdi> اطلاع می‌دهیم.
-          </p>
-          <p className="text-xs leading-5 text-muted-foreground">
-            تا تایید نهایی هنوز حسابی ندارید، بنابراین ورود با نام کاربری ممکن نیست. نام کاربری{' '}
-            <span className="latin-digits font-semibold text-foreground">{username}</span> برای شما
-            نگه داشته شده است.
+            ویدیو و اطلاعات شما دریافت شد و در حال بررسی است. وضعیت درخواست به‌صورت خودکار
+            به‌روزرسانی می‌شود.
           </p>
         </div>
       ) : (

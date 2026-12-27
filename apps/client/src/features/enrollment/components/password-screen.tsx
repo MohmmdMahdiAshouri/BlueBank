@@ -7,13 +7,13 @@ import { AppHeader } from '@/components/layout/app-header';
 import { NextButton } from '@/components/ui/next-button';
 import { PasswordField } from '@/components/ui/password-field';
 import { PasswordRules } from '@/components/ui/password-rules';
+import { ApiError } from '@/lib/api';
 import { useAppRouter } from '@/lib/navigation';
-import { useSaveCredentials } from '../api/hooks';
-import { EnrollmentError } from '../api/types';
-import { CREDENTIALS_USERNAME_CONFLICT_MESSAGE, getEnrollmentErrorMessage } from '../messages';
+import { useSetPassword } from '../api/hooks';
+import { getEnrollmentApiErrorMessage } from '../messages';
 import { passwordSchema, type PasswordFormValues } from '../schemas/enrollment-schemas';
 import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
-import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
+import { isCentrallyHandledEnrollmentError } from './enrollment-error-handler';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
 import { useEnrollmentPublicId } from './use-enrollment-public-id';
@@ -22,20 +22,13 @@ export function PasswordScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
   const publicId = useEnrollmentPublicId();
-  const username = useEnrollmentDraftStore((state) => state.username);
-  const saveCredentialsMutation = useSaveCredentials();
+  const passwordMutation = useSetPassword(publicId);
 
-  const [serverError, setServerError] = useState<string | undefined>(() => {
-    if (!fixture?.errorCode) {
-      return undefined;
-    }
-
-    if (fixture.errorCode === 'UsernameTaken') {
-      return CREDENTIALS_USERNAME_CONFLICT_MESSAGE;
-    }
-
-    return getEnrollmentErrorMessage(new EnrollmentError(fixture.errorCode));
-  });
+  const [serverError, setServerError] = useState<string | undefined>(() =>
+    fixture?.apiErrorCode
+      ? getEnrollmentApiErrorMessage(new ApiError(fixture.apiErrorCode))
+      : undefined,
+  );
 
   // Password is kept strictly in component form state and NEVER persisted to Zustand/sessionStorage.
   const form = useForm<PasswordFormValues>({
@@ -48,25 +41,20 @@ export function PasswordScreen() {
 
   const watchedPassword = useWatch({ control: form.control, name: 'password' }) ?? '';
   const canSubmit =
-    passwordSchema.safeParse({ password: watchedPassword }).success &&
-    !saveCredentialsMutation.isPending;
+    passwordSchema.safeParse({ password: watchedPassword }).success && !passwordMutation.isPending;
 
   async function onSubmit(values: PasswordFormValues) {
     setServerError(undefined);
 
     try {
-      await saveCredentialsMutation.mutateAsync({
-        username: fixture?.draft?.username ?? username,
-        password: values.password,
-      });
-      router.push(getEnrollmentStepRoute(publicId, 'OCCUPATION'));
+      const state = await passwordMutation.mutateAsync({ password: values.password });
+      router.push(getEnrollmentStepRoute(state.publicId, 'OCCUPATION'));
     } catch (error) {
-      if (error instanceof EnrollmentError && error.code === 'UsernameTaken') {
-        setServerError(CREDENTIALS_USERNAME_CONFLICT_MESSAGE);
+      if (isCentrallyHandledEnrollmentError(error)) {
         return;
       }
 
-      setServerError(getEnrollmentErrorMessage(error));
+      setServerError(getEnrollmentApiErrorMessage(error));
     }
   }
 

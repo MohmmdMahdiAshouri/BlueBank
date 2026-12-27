@@ -9,7 +9,7 @@ import { Icons } from '@/components/ui/icons';
 import { NextButton } from '@/components/ui/next-button';
 import { ApiError } from '@/lib/api';
 import { useAppRouter } from '@/lib/navigation';
-import { useSetFullName } from '../api/enrollment-hooks';
+import { useSetFullName } from '../api/hooks';
 import { getEnrollmentApiErrorMessage } from '../messages';
 import { fullNameSchema, type FullNameFormValues } from '../schemas/enrollment-schemas';
 import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';

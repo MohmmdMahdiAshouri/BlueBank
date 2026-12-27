@@ -85,7 +85,7 @@ export const ValidationError: Story = {
 export const RateLimited: Story = {
   name: 'E03-phone-rate-limited',
   parameters: createEnrollmentStoryParameters('E03-phone-rate-limited', '/enroll/phone'),
-  args: { initialInput: FIXTURE_TEST_DATA.phone, errorCode: 'RateLimited' },
+  args: { initialInput: FIXTURE_TEST_DATA.phone, errorCode: 'RATE_LIMITED' },
 };
 
 export const SupportSheetOpen: Story = {

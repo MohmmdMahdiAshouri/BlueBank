@@ -1,29 +1,19 @@
-# Enrollment Service Contract
+# Enrollment API Layer
 
-All network calls in the enrollment flow go strictly through `EnrollmentService` (`./enrollment-service.ts`) wrapped by TanStack Query hooks (`./hooks.ts`).
+All network calls in the enrollment flow go strictly through shared helpers in `src/lib/api/` (`apiClient`, `apiUploader`, `ApiError`) and typed feature modules here:
 
-## Switching Implementations
+- `endpoints.ts` — one typed function per `apps/core-banking` route (`/api/v1/enrollments/*`), using types from `@repo/contracts`.
+- `query-keys.ts` — TanStack Query key factory (`enrollmentKeys`).
+- `mappers.ts` — pure converters between UI Jalali dates (`YYYY/MM/DD`) and backend Gregorian ISO dates (`YYYY-MM-DD`).
+- `hooks.ts` — TanStack Query hooks consumed by screens (screens never call `fetch` or `endpoints.ts` directly).
 
-Set `NEXT_PUBLIC_ENROLLMENT_SERVICE` in `apps/client/.env.local` (or `.env`):
+## Error Handling
 
-- `mock` _(default)_ — uses `MockEnrollmentService` with deterministic test data and simulated latency.
-- `http` — uses `HttpEnrollmentService` (currently a stub where students plug in their real backend).
+- Every failure is normalized to `ApiError` (`code`, `status`, `requestId`, `details`, raw message in `cause`).
+- Screens never display raw server text; codes map to Persian copy in `src/lib/api/messages.ts` and `../messages.ts`.
+- Session-lost (`ENROLLMENT_NOT_FOUND`, `ENROLLMENT_EXPIRED`) and step-conflict (`ENROLLMENT_STEP_NOT_ALLOWED`, `ENROLLMENT_CHANGED`, `ENROLLMENT_LOCKED`) errors are handled centrally via `EnrollmentErrorHandler` registered in `app-providers.tsx`.
+- Field-level errors (`INVALID_OR_EXPIRED_OTP`, `NATIONAL_CODE_TAKEN`, `USERNAME_TAKEN`, `INVALID_OCCUPATION`) stay inline on the current screen.
 
-## Test Data (Mock Mode)
+## Authentication Status
 
-| Field       | Value           | Behaviour                                                   |
-| :---------- | :-------------- | :---------------------------------------------------------- |
-| Phone       | `09123456789`   | Default valid mobile number                                 |
-| OTP         | `123456`        | Accepted; any other 6-digit code throws `InvalidCode`       |
-| National ID | `1234567891`    | Valid; `0012345679` throws `NationalIdTaken`                |
-| Referral    | `BLU7Q2`        | Accepted; `NOPE99` throws `ReferralUnknown`                 |
-| Username    | `zahra_m`       | Taken (`available: false` / throws `UsernameTaken` on save) |
-| Video       | ≤ 10 MB, ≤ 20 s | Larger blobs throw `VideoTooLarge`                          |
-
-## Error Contract (`EnrollmentError`)
-
-Every failure must be thrown as `new EnrollmentError(code, { retryAfterSeconds? })` with one of:
-
-`InvalidCode` · `RateLimited` · `UsernameTaken` · `ReferralUnknown` · `NationalIdTaken` · `VideoTooLarge` · `Locked` · `Network` · `Timeout` · `Unknown`
-
-UI screens never display raw backend messages — they always pass errors through `getEnrollmentErrorMessage(error)` in `../messages.ts`.
+Token/session handling (`Authorization: Bearer`, cookies, `401 ENROLLMENT_TOKEN_INVALID`) is intentionally deferred until the Auth module is implemented (see `ADR 0018`).

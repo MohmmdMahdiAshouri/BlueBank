@@ -2,7 +2,6 @@
 
 import { createContext, useContext, useEffect } from 'react';
 import { useAppSearchParams } from '@/lib/navigation';
-import { setMockEnrollmentScenario } from '../api';
 import { resolveFixture, type EnrollmentFixtureConfig } from '../dev/fixtures';
 import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 
@@ -18,15 +17,11 @@ export function useEnrollmentFixture(): EnrollmentFixtureConfig | null {
   const fixture = overrideFixture !== undefined ? overrideFixture : resolveFixture(fixtureId);
 
   useEffect(() => {
-    if (!fixture) {
+    if (!fixture?.draft) {
       return;
     }
 
-    if (fixture.draft) {
-      hydrateFromFixture(fixture.draft);
-    }
-
-    setMockEnrollmentScenario(fixture.scenario ?? 'default');
+    hydrateFromFixture(fixture.draft);
   }, [fixture, hydrateFromFixture]);
 
   return fixture;

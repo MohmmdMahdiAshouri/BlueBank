@@ -57,6 +57,7 @@ export function EnrollmentErrorHandler() {
         queryClient.removeQueries({ queryKey: enrollmentKeys.all });
         const draftStore = useEnrollmentDraftStore.getState();
         draftStore.reset();
+        draftStore.setAcceptedTerms(true);
         draftStore.setSessionNotice(notice);
         router.replace('/enroll/phone');
         return true;

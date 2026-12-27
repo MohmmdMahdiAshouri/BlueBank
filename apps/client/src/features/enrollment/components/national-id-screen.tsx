@@ -10,11 +10,10 @@ import { NextButton } from '@/components/ui/next-button';
 import { ApiError } from '@/lib/api';
 import { extractDigits } from '@/lib/digits';
 import { useAppRouter } from '@/lib/navigation';
-import { useSetNationalCode } from '../api/enrollment-hooks';
+import { useSetNationalCode } from '../api/hooks';
 import { getEnrollmentApiErrorMessage } from '../messages';
 import { nationalIdSchema, type NationalIdFormValues } from '../schemas/enrollment-schemas';
 import { getEnrollmentBackRoute, getEnrollmentStepRoute } from '../steps';
-import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
 import { isCentrallyHandledEnrollmentError } from './enrollment-error-handler';
 import { EnrollmentStepFrame } from './enrollment-layout';
 import { useEnrollmentFixture } from './use-enrollment-fixture';
@@ -24,8 +23,6 @@ export function NationalIdScreen() {
   const router = useAppRouter();
   const fixture = useEnrollmentFixture();
   const publicId = useEnrollmentPublicId();
-  const draftNationalId = useEnrollmentDraftStore((state) => state.nationalId);
-  const setNationalId = useEnrollmentDraftStore((state) => state.setNationalId);
   const nationalCodeMutation = useSetNationalCode(publicId);
 
   const [serverError, setServerError] = useState<string | undefined>(() =>
@@ -38,7 +35,7 @@ export function NationalIdScreen() {
     resolver: zodResolver(nationalIdSchema),
     mode: 'onTouched',
     defaultValues: {
-      nationalId: fixture?.initialInput ?? draftNationalId,
+      nationalId: fixture?.initialInput ?? '',
     },
   });
 
@@ -62,7 +59,6 @@ export function NationalIdScreen() {
 
     try {
       const state = await nationalCodeMutation.mutateAsync({ nationalCode: normalized });
-      setNationalId(normalized);
       router.push(getEnrollmentStepRoute(state.publicId, 'FULL_NAME'));
     } catch (error) {
       if (isCentrallyHandledEnrollmentError(error)) {

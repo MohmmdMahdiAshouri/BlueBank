@@ -21,6 +21,8 @@ interface ReferralStoryArgs {
   frameWidth: FrameWidthOption;
 }
 
+const REFERRAL_ROUTE = `/enroll/${FIXTURE_PUBLIC_ID}/referral`;
+
 const meta: Meta<ReferralStoryArgs> = {
   title: 'Enrollment/E08 Referral',
   args: {
@@ -59,44 +61,33 @@ type Story = StoryObj<ReferralStoryArgs>;
 
 export const Default: Story = {
   name: 'E08-referral',
-  parameters: createEnrollmentStoryParameters(
-    'E08-referral',
-    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
-  ),
+  parameters: createEnrollmentStoryParameters('E08-referral', REFERRAL_ROUTE),
 };
 
 export const Filled: Story = {
   name: 'E08-referral-filled',
-  parameters: createEnrollmentStoryParameters(
-    'E08-referral-filled',
-    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
-  ),
+  parameters: createEnrollmentStoryParameters('E08-referral-filled', REFERRAL_ROUTE),
   args: { initialInput: FIXTURE_TEST_DATA.referralValid },
 };
 
 export const Saving: Story = {
   name: 'E08-referral-saving',
-  parameters: createEnrollmentStoryParameters(
-    'E08-referral-saving',
-    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
-  ),
+  parameters: createEnrollmentStoryParameters('E08-referral-saving', REFERRAL_ROUTE),
   args: { initialInput: FIXTURE_TEST_DATA.referralValid, isPending: true },
 };
 
 export const InvalidCodeError: Story = {
   name: 'E08-referral-error',
-  parameters: createEnrollmentStoryParameters(
-    'E08-referral-error',
-    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
-  ),
-  args: { initialInput: FIXTURE_TEST_DATA.referralInvalid, touched: true, errorCode: 'Unknown' },
+  parameters: createEnrollmentStoryParameters('E08-referral-error', REFERRAL_ROUTE),
+  args: {
+    initialInput: FIXTURE_TEST_DATA.referralInvalid,
+    touched: true,
+    errorCode: 'VALIDATION_FAILED',
+  },
 };
 
 export const ValidationError: Story = {
   name: 'E08-referral-validation-error',
-  parameters: createEnrollmentStoryParameters(
-    'E08-referral-validation-error',
-    `/enroll/${FIXTURE_PUBLIC_ID}/referral`,
-  ),
-  args: { initialInput: '', touched: true, errorCode: 'Unknown' },
+  parameters: createEnrollmentStoryParameters('E08-referral-validation-error', REFERRAL_ROUTE),
+  args: { initialInput: '', touched: true, errorCode: 'UNKNOWN' },
 };

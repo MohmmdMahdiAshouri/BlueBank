@@ -4,7 +4,7 @@ import { cva } from 'class-variance-authority';
 import { Icons } from './icons';
 
 export interface PasswordRuleItem {
-  id: 'case' | 'length' | 'digit';
+  id: 'length' | 'letter' | 'digit';
   label: string;
   met: boolean;
 }
@@ -12,18 +12,18 @@ export interface PasswordRuleItem {
 export function evaluatePasswordRules(value: string): PasswordRuleItem[] {
   return [
     {
-      id: 'case',
-      label: 'شامل حروف کوچک و بزرگ انگلیسی',
-      met: /[a-z]/.test(value) && /[A-Z]/.test(value),
+      id: 'length',
+      label: 'بین ۸ تا ۶۴ کاراکتر',
+      met: value.length >= 8 && value.length <= 64,
     },
     {
-      id: 'length',
-      label: 'شامل حداقل 8 کاراکتر',
-      met: value.length >= 8,
+      id: 'letter',
+      label: 'شامل حداقل یک حرف انگلیسی',
+      met: /[A-Za-z]/.test(value),
     },
     {
       id: 'digit',
-      label: 'شامل عدد',
+      label: 'شامل حداقل یک عدد',
       met: /\d/.test(value),
     },
   ];

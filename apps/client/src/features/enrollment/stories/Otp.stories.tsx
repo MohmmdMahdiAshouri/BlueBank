@@ -39,7 +39,7 @@ const meta: Meta<OtpStoryArgs> = {
     <EnrollmentFixtureFrame
       fixture={{
         id: 'E04-otp',
-        draft: { acceptedTerms: true, phone: args.phone, phoneVerified: false },
+        draft: { acceptedTerms: true, phone: args.phone },
         initialInput: args.initialInput,
         isPending: args.isPending,
         apiErrorCode: toApiErrorCode(args.errorCode),
@@ -74,17 +74,17 @@ export const Verifying: Story = {
 export const InvalidCodeError: Story = {
   name: 'E04-otp-error',
   parameters: createEnrollmentStoryParameters('E04-otp-error', '/enroll/otp'),
-  args: { initialInput: FIXTURE_TEST_DATA.otpCode, errorCode: 'InvalidCode' },
+  args: { initialInput: FIXTURE_TEST_DATA.otpCode, errorCode: 'INVALID_OR_EXPIRED_OTP' },
 };
 
 export const NetworkError: Story = {
   name: 'E04-otp-network-error',
   parameters: createEnrollmentStoryParameters('E04-otp-network-error', '/enroll/otp'),
-  args: { initialInput: FIXTURE_TEST_DATA.otpCode, errorCode: 'Network' },
+  args: { initialInput: FIXTURE_TEST_DATA.otpCode, errorCode: 'NETWORK' },
 };
 
 export const RateLimited: Story = {
   name: 'E04-otp-rate-limited',
   parameters: createEnrollmentStoryParameters('E04-otp-rate-limited', '/enroll/otp'),
-  args: { initialInput: FIXTURE_TEST_DATA.otpCode, errorCode: 'RateLimited' },
+  args: { initialInput: FIXTURE_TEST_DATA.otpCode, errorCode: 'OTP_VERIFY_ATTEMPTS_EXCEEDED' },
 };

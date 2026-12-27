@@ -6,15 +6,15 @@ This app (`@repo/client`) is a **strictly Client-Side Rendered (CSR)** Persian R
 
 - **Stack:** Next.js 16 (App Router, CSR-only), React 19, TypeScript 6, Tailwind CSS 4 (`globals.css`), `radix-ui`, `vaul`, `lucide-react`, `cva`, `next-themes`, `zod` 4, `react-hook-form`, `@persian-tools/persian-tools`, `@tanstack/react-query`, `zustand`, `node:test`, `@playwright/test`, `storybook` + `@storybook/nextjs` (Webpack 5).
 - **Folders:**
-  - `src/app/` — thin route wrappers (`/` + `/enroll/*`) and `globals.css`.
+  - `src/app/` — thin route wrappers (`/` + `/enroll/*` + `/enroll/[publicId]/*`) and `globals.css`.
   - `.storybook/` — Storybook config (Webpack 5, RTL Persian wrapper, light/dark toolbar switcher).
   - `src/stories/` — Storybook stories for design tokens, typography, icons, and all UI primitives.
   - `src/assets/fonts/` — isolated `Vazirmatn` variable font adapter.
   - `src/config/brand.ts` — neutral brand config backed by `src/env.ts`.
-  - `src/lib/` — `cn`, `digits`, `jalali`, `navigation` (single router adapter), `video-capture-config`.
+  - `src/lib/` — `cn`, `digits`, `jalali`, `navigation` (single router adapter), `video-capture-config`, `api/` (shared `fetch`/`XHR` client, `ApiError`, central error handler registry, Persian shared messages).
   - `src/components/` — `ui/` (`cva` primitives), `brand/`, `layout/`, `providers/`.
-  - `src/features/enrollment/` — `api/` (service boundary + mock + HTTP stub + TanStack Query hooks), `schemas/` (Zod + `node:test`), `store/` (`zustand` `sessionStorage`), `data/jobs.ts`, `messages.ts`, `dev/fixtures.ts`, `components/`, `stories/` (all `E01`–`E13` enrollment stories kept separate from `components/`).
-  - `e2e/` — Playwright tests (`mobile-light`, `mobile-dark`).
+  - `src/features/enrollment/` — `api/` (`@repo/contracts`-typed `endpoints.ts`, `query-keys.ts`, `mappers.ts`, `hooks.ts`), `schemas/` (Zod + `node:test`), `store/` (`zustand` `sessionStorage`), `steps.ts` (server-driven step ↔ route mapping + `steps.test.ts`), `messages.ts`, `dev/fixtures.ts` (design-only `?fixture=` UI states), `components/`, `stories/` (all `E01`–`E13` enrollment stories kept separate from `components/`).
+  - `e2e/` — Playwright tests (`mobile-light`, `mobile-dark`) against the real backend (OTP read from backend `development` debug logs) plus `page.route` synthetic failures.
   - `docs/design-system.md` — tokens, typography, spacing, radii, component variants, contrast notes.
 
 ## Mandatory Architecture Constraints
@@ -54,3 +54,13 @@ NEXT_PUBLIC_FIXTURES=1 pnpm --filter @repo/client build
 NEXT_PUBLIC_FIXTURES=1 pnpm --filter @repo/client start
 pnpm design:score                          # writes .design-diff/SCOREBOARD.md
 ```
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

@@ -29,7 +29,8 @@ const meta: Meta<BirthDateStoryArgs> = {
     <EnrollmentFixtureFrame
       fixture={{
         id: 'E07-birth-date',
-        draft: { ...getFixtureDraft('E07-birth-date'), birthDate: args.birthDate },
+        draft: getFixtureDraft('E07-birth-date'),
+        birthDate: args.birthDate,
         referenceDate: PINNED_FIXTURE_DATE,
       }}
       frameWidth={args.frameWidth}
