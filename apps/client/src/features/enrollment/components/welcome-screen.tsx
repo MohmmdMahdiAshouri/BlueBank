@@ -12,9 +12,15 @@ export function WelcomeScreen() {
 
   return (
     <AppShell className="relative h-dvh overflow-hidden bg-launch">
-      <img
-        src="/images/welcome-hero-poster.jpg"
-        alt={brand.appName}
+      <video
+        src="/videos/welcome-hero-poster.mp4"
+        poster="/images/welcome-hero-poster.jpg"
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+        aria-hidden="true"
         className="absolute inset-0 h-full w-full object-cover"
       />
 
