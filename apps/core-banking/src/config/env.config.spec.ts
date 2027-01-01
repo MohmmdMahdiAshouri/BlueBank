@@ -1,7 +1,6 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable, Module } from '@nestjs/common';
@@ -66,24 +65,8 @@ describe('env configuration', () => {
       THROTTLE_LONG_LIMIT: 100,
       THROTTLE_LONG_BLOCK_SECONDS: 3600,
       ENROLLMENT_CHALLENGE_SECRET: 'bluebank-dev-enrollment-challenge-secret-change-me',
-      AUTH_JWT_SIGNING_ALG: 'EdDSA',
-      AUTH_JWT_ISSUER: 'bluebank-core-banking',
-      AUTH_JWT_AUDIENCE: 'bluebank-customer-api',
-      AUTH_JWT_ACTIVE_KID: 'bluebank-dev-eddsa-1',
-      AUTH_JWT_PRIVATE_KEY_PEM:
-        '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEINs/ufj20BfKRJR62q8Xhw8Vpii9bCe2hqA0jWuxxmEo\n-----END PRIVATE KEY-----',
-      AUTH_JWT_VERIFICATION_KEYS: [],
-      AUTH_ACCESS_TTL_SECONDS: 300,
-      AUTH_REFRESH_TTL_SECONDS: 604_800,
       AUTH_PASSWORD_PEPPER: 'bluebank-dev-password-pepper-change-me-32!',
-      AUTH_OTP_SECRET: 'bluebank-dev-auth-otp-secret-change-me-32!!',
-      AUTH_COOKIE_NAME: 'bb_rt',
-      AUTH_COOKIE_SECURE: false,
-      AUTH_WEBAUTHN_RP_ID: 'localhost',
-      AUTH_WEBAUTHN_RP_NAME: 'BlueBank',
-      AUTH_WEBAUTHN_RP_ORIGINS: ['http://localhost:3000'],
-      AUTH_STEP_UP_TOKEN_TTL_SECONDS: 60,
-      AUTH_COOLING_OFF_TTL_SECONDS: 86_400,
+      JWT_SECRET: 'bluebank-dev-jwt-secret-change-me-at-least-32-bytes!',
       S3_ENDPOINT: 'http://127.0.0.1:9000',
       S3_REGION: 'us-east-1',
       S3_ACCESS_KEY_ID: 'bluebank',
@@ -99,10 +82,6 @@ describe('env configuration', () => {
 
   it('coerces PORT, BODY_LIMIT, parses CORS_ORIGINS list, and parses TRUST_PROXY when valid values are provided', () => {
     // Arrange
-    const { privateKey } = generateKeyPairSync('ed25519', {
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-    });
     const rawEnv = {
       NODE_ENV: 'production',
       HOST: ' 127.0.0.1 ',
@@ -125,12 +104,8 @@ describe('env configuration', () => {
       THROTTLE_LONG_LIMIT: '500',
       THROTTLE_LONG_BLOCK_SECONDS: '7200',
       ENROLLMENT_CHALLENGE_SECRET: '  prod-enrollment-secret-key-with-32-plus-chars  ',
-      AUTH_JWT_ACTIVE_KID: 'prod-key-2026-01',
-      AUTH_JWT_PRIVATE_KEY_PEM: privateKey,
       AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
-      AUTH_OTP_SECRET: 'prod-auth-otp-secret-key-with-32-plus-chars',
-      AUTH_WEBAUTHN_RP_ID: 'app.bluebank.local',
-      AUTH_WEBAUTHN_RP_ORIGINS: 'https://app.bluebank.local',
+      JWT_SECRET: 'prod-jwt-secret-key-with-at-least-32-bytes!',
       S3_REGION: 'eu-central-1',
       S3_ACCESS_KEY_ID: 'prod-s3-access-key',
       S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
@@ -165,23 +140,8 @@ describe('env configuration', () => {
       THROTTLE_LONG_LIMIT: 500,
       THROTTLE_LONG_BLOCK_SECONDS: 7200,
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
-      AUTH_JWT_SIGNING_ALG: 'EdDSA',
-      AUTH_JWT_ISSUER: 'bluebank-core-banking',
-      AUTH_JWT_AUDIENCE: 'bluebank-customer-api',
-      AUTH_JWT_ACTIVE_KID: 'prod-key-2026-01',
-      AUTH_JWT_PRIVATE_KEY_PEM: privateKey.trim(),
-      AUTH_JWT_VERIFICATION_KEYS: [],
-      AUTH_ACCESS_TTL_SECONDS: 300,
-      AUTH_REFRESH_TTL_SECONDS: 604_800,
       AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
-      AUTH_OTP_SECRET: 'prod-auth-otp-secret-key-with-32-plus-chars',
-      AUTH_COOKIE_NAME: 'bb_rt',
-      AUTH_COOKIE_SECURE: true,
-      AUTH_WEBAUTHN_RP_ID: 'app.bluebank.local',
-      AUTH_WEBAUTHN_RP_NAME: 'BlueBank',
-      AUTH_WEBAUTHN_RP_ORIGINS: ['https://app.bluebank.local'],
-      AUTH_STEP_UP_TOKEN_TTL_SECONDS: 60,
-      AUTH_COOLING_OFF_TTL_SECONDS: 86_400,
+      JWT_SECRET: 'prod-jwt-secret-key-with-at-least-32-bytes!',
       S3_ENDPOINT: undefined,
       S3_REGION: 'eu-central-1',
       S3_ACCESS_KEY_ID: 'prod-s3-access-key',
@@ -193,10 +153,6 @@ describe('env configuration', () => {
 
   it('uses explicit LOG_LEVEL when provided and rejects invalid LOG_LEVEL values', () => {
     // Arrange
-    const { privateKey } = generateKeyPairSync('ed25519', {
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-    });
     const validDevOverride = { NODE_ENV: 'development', LOG_LEVEL: 'warn' };
     const validProdOverride = {
       NODE_ENV: 'production',
@@ -204,10 +160,8 @@ describe('env configuration', () => {
       CORS_ORIGINS: 'https://app.bluebank.local',
       DATABASE_URL: 'postgresql://prod_user:secret@db.bluebank.internal:5432/core_banking',
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
-      AUTH_JWT_ACTIVE_KID: 'prod-key-2026-01',
-      AUTH_JWT_PRIVATE_KEY_PEM: privateKey,
       AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
-      AUTH_OTP_SECRET: 'prod-auth-otp-secret-key-with-32-plus-chars',
+      JWT_SECRET: 'prod-jwt-secret-key-with-at-least-32-bytes!',
       S3_ACCESS_KEY_ID: 'prod-s3-access-key',
       S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
       S3_BUCKET: 'bluebank-prod-enrollments',
@@ -697,40 +651,79 @@ describe('env configuration', () => {
     assert.equal(loaded.PORT, 4001);
   });
 
-  it('rejects insecure or missing Auth JWT, cookie, pepper, and WebAuthn settings in production', () => {
+  it('requires AUTH_PASSWORD_PEPPER in production and rejects secrets shorter than 32 characters', () => {
     // Arrange
-    const { privateKey: ecPrivateKey } = generateKeyPairSync('ec', {
-      namedCurve: 'prime256v1',
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-    });
-    const badProdEnv = {
+    const missingProdEnv = {
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://app.bluebank.local',
       DATABASE_URL: 'postgresql://prod:secret@db.internal:5432/bluebank',
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
-      AUTH_JWT_SIGNING_ALG: 'EdDSA',
-      AUTH_JWT_PRIVATE_KEY_PEM: ecPrivateKey,
-      AUTH_COOKIE_SECURE: 'false',
-      AUTH_WEBAUTHN_RP_ORIGINS: 'http://localhost:3000',
+      S3_ACCESS_KEY_ID: 'prod-s3-access-key',
+      S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
+      S3_BUCKET: 'bluebank-prod-enrollments',
     };
-    let caughtError: unknown;
+    const shortPepperEnv = {
+      AUTH_PASSWORD_PEPPER: 'too-short',
+    };
+    let missingError: unknown;
+    let shortError: unknown;
 
     // Act
     try {
-      validateEnv(badProdEnv);
+      validateEnv(missingProdEnv);
     } catch (error) {
-      caughtError = error;
+      missingError = error;
+    }
+
+    try {
+      validateEnv(shortPepperEnv);
+    } catch (error) {
+      shortError = error;
     }
 
     // Assert
-    assert.ok(caughtError instanceof Error);
-    assert.match(caughtError.message, /- AUTH_JWT_ACTIVE_KID:/);
-    assert.match(caughtError.message, /- AUTH_JWT_PRIVATE_KEY_PEM:/);
-    assert.match(caughtError.message, /- AUTH_PASSWORD_PEPPER:/);
-    assert.match(caughtError.message, /- AUTH_OTP_SECRET:/);
-    assert.match(caughtError.message, /- AUTH_COOKIE_SECURE:/);
-    assert.match(caughtError.message, /- AUTH_WEBAUTHN_RP_ORIGINS:/);
+    assert.ok(missingError instanceof Error);
+    assert.match(missingError.message, /- AUTH_PASSWORD_PEPPER:/);
+    assert.ok(shortError instanceof Error);
+    assert.match(shortError.message, /- AUTH_PASSWORD_PEPPER:/);
+  });
+
+  it('requires JWT_SECRET in production and rejects secrets shorter than 32 bytes', () => {
+    // Arrange
+    const missingProdEnv = {
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://app.bluebank.local',
+      DATABASE_URL: 'postgresql://prod:secret@db.internal:5432/bluebank',
+      ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
+      AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
+      S3_ACCESS_KEY_ID: 'prod-s3-access-key',
+      S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
+      S3_BUCKET: 'bluebank-prod-enrollments',
+    };
+    const shortSecretEnv = {
+      JWT_SECRET: 'too-short',
+    };
+    let missingError: unknown;
+    let shortError: unknown;
+
+    // Act
+    try {
+      validateEnv(missingProdEnv);
+    } catch (error) {
+      missingError = error;
+    }
+
+    try {
+      validateEnv(shortSecretEnv);
+    } catch (error) {
+      shortError = error;
+    }
+
+    // Assert
+    assert.ok(missingError instanceof Error);
+    assert.match(missingError.message, /- JWT_SECRET:/);
+    assert.ok(shortError instanceof Error);
+    assert.match(shortError.message, /- JWT_SECRET:/);
   });
 
   it('requires S3 credentials and bucket in production and rejects invalid S3_ENDPOINT or S3_FORCE_PATH_STYLE', () => {

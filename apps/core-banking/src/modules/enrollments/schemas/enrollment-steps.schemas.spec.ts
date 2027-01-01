@@ -119,7 +119,8 @@ describe('Enrollment step & param Zod schemas', () => {
       const inputs = [
         { firstName: '  علي  ', lastName: 'كريمي' },
         { firstName: 'آرش', lastName: 'محمد رضا پور' },
-        { firstName: 'فائزه', lastName: 'مؤمن‌پور'.replace('\u200c', ' ') },
+        { firstName: 'فائزه', lastName: 'مؤمن\u200cپور' },
+        { firstName: 'محمد\u200cرضا', lastName: 'می\u200cبدی' },
         { firstName: 'اب', lastName: 'ا'.repeat(50) },
       ];
 
@@ -137,9 +138,10 @@ describe('Enrollment step & param Zod schemas', () => {
       }
       assert.equal(results[2].success, true);
       assert.equal(results[3].success, true);
+      assert.equal(results[4].success, true);
     });
 
-    it('rejects non-Persian characters, digits, symbols, and out-of-range lengths', () => {
+    it('rejects non-Persian characters, digits, symbols, invalid ZWNJ, and out-of-range lengths', () => {
       // Arrange
       const invalidInputs: unknown[] = [
         {},
@@ -150,6 +152,10 @@ describe('Enrollment step & param Zod schemas', () => {
         { firstName: 'Ali', lastName: 'رضایی' },
         { firstName: 'علی12', lastName: 'رضایی' },
         { firstName: 'علی!', lastName: 'رضایی' },
+        { firstName: '\u200cعلی', lastName: 'رضایی' },
+        { firstName: 'علی\u200c', lastName: 'رضایی' },
+        { firstName: 'علی\u200c\u200cرضا', lastName: 'رضایی' },
+        { firstName: 'علی \u200cرضا', lastName: 'رضایی' },
         { firstName: 'علی', lastName: 'ا'.repeat(51) },
         { firstName: 123, lastName: 'رضایی' },
       ];
@@ -217,6 +223,8 @@ describe('Enrollment step & param Zod schemas', () => {
         { birthDate: '2000-04-31' },
         { birthDate: '2000-13-01' },
         { birthDate: '2000-00-10' },
+        { birthDate: '0001-01-01' },
+        { birthDate: '1850-05-05' },
         { birthDate: '2099-01-01' },
         { birthDate: 19980514 },
       ];

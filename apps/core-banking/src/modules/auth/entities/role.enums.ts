@@ -1,0 +1,7 @@
+export enum RoleCode {
+  GOD = 'GOD',
+  SUPER_ADMIN = 'SUPER_ADMIN',
+  ADMIN = 'ADMIN',
+  SUPPORTER = 'SUPPORTER',
+  CUSTOMER = 'CUSTOMER',
+}

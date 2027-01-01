@@ -20,12 +20,13 @@ import {
   buildEnrollmentChallengeHourlyKey,
   buildEnrollmentChallengeKey,
   buildEnrollmentVerifyHourlyKey,
+  buildEnrollmentVerifyInflightKey,
   buildEnrollmentVerifyMissingKey,
   DUMMY_ENROLLMENT_OTP_HASH,
   hashEnrollmentOtp,
 } from './crypto/enrollment-challenge.crypto';
 import { enrollmentVerifySchema } from './schemas/enrollment-verify.schema';
-import { EnrollmentsController } from './controllers/enrollments.controller';
+import { EnrollmentsController } from './enrollments.controller';
 import { enrollmentChallengeSchema } from './schemas/enrollments.schema';
 import {
   ENROLLMENT_CHALLENGE_COOLDOWN_TTL_SECONDS,
@@ -549,6 +550,7 @@ describe('EnrollmentsModule unit tests', () => {
       const otp = '482910';
       const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
       const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_SECRET);
+      const verifyInflightKey = buildEnrollmentVerifyInflightKey(phoneNumber, TEST_SECRET);
       const verifyMissingKey = buildEnrollmentVerifyMissingKey(phoneNumber, TEST_SECRET);
       const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
       let recordedMember = '';
@@ -557,12 +559,12 @@ describe('EnrollmentsModule unit tests', () => {
         (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
       >(async (...callArgs) => {
         const [script, , args] = callArgs;
-        if (script.includes("redis.call('ZREM'")) {
+        if (script.includes("redis.call('GET', challengeKey) == expectedValue")) {
           callOrder.push('consume');
-          return 1;
+          return 120_000;
         }
         callOrder.push('prepare');
-        recordedMember = String(args[4]);
+        recordedMember = String(args[5]);
         return ['OK', otpHash] as const;
       });
       const { em, createMock, flushMock } = createMockEntityManager(async () => {
@@ -593,18 +595,19 @@ describe('EnrollmentsModule unit tests', () => {
         string[],
         Array<string | number>,
       ];
-      assert.deepEqual(prepareKeys, [key, verifyHourlyKey, verifyMissingKey]);
+      assert.deepEqual(prepareKeys, [key, verifyHourlyKey, verifyMissingKey, verifyInflightKey]);
       assert.equal(prepareArgs[0], 5);
       assert.equal(prepareArgs[1], 3600);
       assert.equal(prepareArgs[2], 5);
       assert.equal(prepareArgs[3], 300);
-      assert.match(String(prepareArgs[4]), /^[0-9a-f-]{36}$/);
+      assert.equal(prepareArgs[4], 30);
+      assert.match(String(prepareArgs[5]), /^[0-9a-f-]{36}$/);
 
       const [consumeScript, consumeKeys, consumeArgs] = evalMock.mock.calls[1]
         .arguments as unknown as [string, string[], Array<string | number>];
       assert.match(consumeScript, /ZREM/);
       assert.match(consumeScript, /UNLINK/);
-      assert.deepEqual(consumeKeys, [key, verifyHourlyKey, verifyMissingKey]);
+      assert.deepEqual(consumeKeys, [key, verifyHourlyKey, verifyMissingKey, verifyInflightKey]);
       assert.deepEqual(consumeArgs, [otpHash, recordedMember]);
 
       assert.equal(createMock.mock.callCount(), 1);
@@ -709,7 +712,7 @@ describe('EnrollmentsModule unit tests', () => {
         } else if (scenarioExpectation === 'FAILURE') {
           assert.equal(evalCallsByScenario[i].count, 2);
           assert.match(evalCallsByScenario[i].secondScript, /ZREMRANGEBYSCORE/);
-          assert.doesNotMatch(evalCallsByScenario[i].secondScript, /\bZREM\b/);
+          assert.match(evalCallsByScenario[i].secondScript, /ZADD/);
           assert.ok(verifyHourlyKey.length > 0);
         } else {
           assert.equal(evalCallsByScenario[i].count, 2);
@@ -726,13 +729,13 @@ describe('EnrollmentsModule unit tests', () => {
       });
 
       const phoneNumber = '09123456789';
-      const expectedVerifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_SECRET);
+      const expectedVerifyInflightKey = buildEnrollmentVerifyInflightKey(phoneNumber, TEST_SECRET);
       let recordedMember = '';
       const evalMock = mock.fn<
         (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
       >(async (...callArgs) => {
         const [, , args] = callArgs;
-        recordedMember = String(args[4]);
+        recordedMember = String(args[5]);
         return ['OK', DUMMY_ENROLLMENT_OTP_HASH] as const;
       });
       const zremMock = mock.fn(async () => 1);
@@ -757,7 +760,10 @@ describe('EnrollmentsModule unit tests', () => {
       // Assert
       assert.ok(caughtError instanceof TypeError);
       assert.equal(zremMock.mock.callCount(), 1);
-      assert.deepEqual(zremMock.mock.calls[0].arguments, [expectedVerifyHourlyKey, recordedMember]);
+      assert.deepEqual(zremMock.mock.calls[0].arguments, [
+        expectedVerifyInflightKey,
+        recordedMember,
+      ]);
       assert.equal(warnLogMock.mock.callCount(), 0);
       assert.equal(createMock.mock.callCount(), 0);
       assert.equal(flushMock.mock.callCount(), 0);
@@ -818,7 +824,7 @@ describe('EnrollmentsModule unit tests', () => {
       }
     });
 
-    it('propagates database persistence errors after OTP consumption without swallowing them', async () => {
+    it('restores consumed OTP and propagates database persistence errors without swallowing them', async () => {
       // Arrange
       const phoneNumber = '09123456789';
       const otp = '482910';
@@ -828,7 +834,10 @@ describe('EnrollmentsModule unit tests', () => {
       const evalMock = mock.fn<
         (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
       >(async (script) => {
-        if (script.includes("redis.call('ZREM'")) {
+        if (script.includes("redis.call('GET', challengeKey) == expectedValue")) {
+          return 120_000;
+        }
+        if (script.includes("'NX'")) {
           return 1;
         }
         return ['OK', otpHash] as const;
@@ -855,7 +864,8 @@ describe('EnrollmentsModule unit tests', () => {
 
       // Assert
       assert.equal(caughtError, dbError);
-      assert.equal(evalMock.mock.callCount(), 2);
+      assert.equal(evalMock.mock.callCount(), 3);
+      assert.match(String(evalMock.mock.calls[2].arguments[0]), /NX/);
       assert.equal(createMock.mock.callCount(), 1);
       assert.equal(flushMock.mock.callCount(), 1);
     });
@@ -1392,7 +1402,8 @@ describe('EnrollmentsModule unit tests', () => {
       );
 
       const mp4Payload = Buffer.from([
-        0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d,
+        0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02,
+        0x00,
       ]);
       const makeReq = () => ({
         isMultipart: () => true,
@@ -1517,13 +1528,14 @@ describe('EnrollmentsModule unit tests', () => {
       const otp = '482910';
       const key = buildEnrollmentChallengeKey(phoneNumber, TEST_SECRET);
       const verifyHourlyKey = buildEnrollmentVerifyHourlyKey(phoneNumber, TEST_SECRET);
+      const verifyInflightKey = buildEnrollmentVerifyInflightKey(phoneNumber, TEST_SECRET);
       const verifyMissingKey = buildEnrollmentVerifyMissingKey(phoneNumber, TEST_SECRET);
       const otpHash = await hashEnrollmentOtp(otp, key, TEST_SECRET);
       const evalMock = mock.fn<
         (script: string, keys: string[], args: Array<string | number>) => Promise<unknown>
       >(async (script) => {
-        if (script.includes("redis.call('ZREM'")) {
-          return 1;
+        if (script.includes("redis.call('GET', challengeKey) == expectedValue")) {
+          return 120_000;
         }
         return ['OK', otpHash] as const;
       });
@@ -1571,11 +1583,13 @@ describe('EnrollmentsModule unit tests', () => {
         key,
         verifyHourlyKey,
         verifyMissingKey,
+        verifyInflightKey,
       ]);
       assert.deepEqual(evalMock.mock.calls[1].arguments[1], [
         key,
         verifyHourlyKey,
         verifyMissingKey,
+        verifyInflightKey,
       ]);
       assert.equal(createMock.mock.callCount(), 1);
       assert.deepEqual(createMock.mock.calls[0].arguments, [Enrollment, { phoneNumber }]);

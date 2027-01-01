@@ -132,4 +132,59 @@ describe('video magic-byte detection and stream sniffing', () => {
     assert.deepEqual(prepared.format, { ext: 'webm', contentType: 'video/webm' });
     assert.deepEqual(Buffer.concat(collectedChunks), full);
   });
+
+  it('rejects spoofed 8-byte MP4 headers and invalid major brands', () => {
+    // Arrange
+    const garbageFtyp = Buffer.from('AAAAftyp', 'ascii');
+    const invalidBrand = Buffer.from([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x46, 0x41, 0x4b, 0x45, 0x00, 0x00, 0x02,
+      0x00,
+    ]);
+    const invalidBoxSize = Buffer.from([
+      0x41, 0x41, 0x41, 0x41, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02,
+      0x00,
+    ]);
+
+    // Act
+    const results = [garbageFtyp, invalidBrand, invalidBoxSize].map((buf) =>
+      detectVideoHeader(buf),
+    );
+
+    // Assert
+    assert.deepEqual(results, [null, null, null]);
+  });
+
+  it('rejects immediately on already-errored or prematurely destroyed streams without hanging', async () => {
+    // Arrange
+    const erroredStream = Readable.from([buildValidMp4Header()]);
+    erroredStream.on('error', () => undefined);
+    const boom = new Error('Part terminated early due to unexpected end of multipart data');
+    erroredStream.destroy(boom);
+
+    const destroyedStream = Readable.from([buildValidMp4Header()]);
+    destroyedStream.destroy();
+
+    let erroredCaught: unknown;
+    let destroyedCaught: unknown;
+
+    // Act
+    try {
+      await prepareVideoStream(erroredStream, 500);
+      assert.fail('Expected errored stream to reject');
+    } catch (error) {
+      erroredCaught = error;
+    }
+
+    try {
+      await prepareVideoStream(destroyedStream, 500);
+      assert.fail('Expected destroyed stream to reject');
+    } catch (error) {
+      destroyedCaught = error;
+    }
+
+    // Assert
+    assert.equal(erroredCaught, boom);
+    assert.ok(destroyedCaught instanceof AppException);
+    assert.equal(destroyedCaught.code, 'VIDEO_REQUIRED');
+  });
 });

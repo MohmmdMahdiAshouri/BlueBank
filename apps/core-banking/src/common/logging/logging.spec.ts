@@ -255,4 +255,44 @@ describe('Pino logging configuration', () => {
     assert.equal(fullLogText.includes('BodyNewPassword123'), false);
     assert.equal(fullLogText.includes('ReqBodyPassword123'), false);
   });
+
+  it('redacts accessToken fields across top-level, nested, and response body logs', () => {
+    // Arrange
+    const { stream, getRecords } = createMemoryLogStream();
+    const options = createPinoHttpOptions({ NODE_ENV: 'production', LOG_LEVEL: 'info' }, stream);
+    const logger = pino(
+      {
+        level: options.level,
+        redact: options.redact,
+      },
+      stream,
+    );
+
+    // Act
+    logger.info(
+      {
+        accessToken: 'top-secret-jwt-1',
+        data: { accessToken: 'top-secret-jwt-2' },
+        res: { body: { data: { accessToken: 'top-secret-jwt-3' } } },
+      },
+      'login response probe',
+    );
+    const records = getRecords();
+    const fullLogText = JSON.stringify(records);
+
+    // Assert
+    assert.equal(records.length, 1);
+    assert.equal(records[0].accessToken, '[REDACTED]');
+    assert.equal((records[0].data as Record<string, unknown>).accessToken, '[REDACTED]');
+    assert.equal(
+      (
+        ((records[0].res as Record<string, unknown>).body as Record<string, unknown>)
+          .data as Record<string, unknown>
+      ).accessToken,
+      '[REDACTED]',
+    );
+    assert.equal(fullLogText.includes('top-secret-jwt-1'), false);
+    assert.equal(fullLogText.includes('top-secret-jwt-2'), false);
+    assert.equal(fullLogText.includes('top-secret-jwt-3'), false);
+  });
 });

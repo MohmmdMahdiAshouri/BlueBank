@@ -9,7 +9,22 @@
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": ["PORT", "NEXT_PUBLIC_API_URL", "VITE_PORT", "VITE_API_URL", "CLIENT_URL", "PANEL_URL"]
+      "env": [
+        "PORT",
+        "NEXT_PUBLIC_API_URL",
+        "NEXT_PUBLIC_FIXTURES",
+        "NEXT_PUBLIC_BRAND_APP_NAME",
+        "NEXT_PUBLIC_BRAND_SHORT_NAME",
+        "NEXT_PUBLIC_BRAND_WORDMARK",
+        "NEXT_PUBLIC_BRAND_CARD_NAME",
+        "NEXT_PUBLIC_BRAND_SUPPORT_NAME",
+        "NEXT_PUBLIC_BRAND_TAGLINE",
+        "NEXT_PUBLIC_BRAND_SUPPORT_PHONE",
+        "VITE_PORT",
+        "VITE_API_URL",
+        "CLIENT_URL",
+        "PANEL_URL"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^build"],
@@ -23,10 +38,24 @@
       "dependsOn": ["build"],
       "inputs": ["$TURBO_DEFAULT$"]
     },
+    "test:e2e": {
+      "dependsOn": ["build"],
+      "cache": false
+    },
+    "storybook": {
+      "cache": false,
+      "persistent": true
+    },
+    "build-storybook": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".storybook/**"],
+      "outputs": ["storybook-static/**"]
+    },
     "dev": {
       "cache": false,
       "persistent": true,
       "passThroughEnv": [
+        "JWT_SECRET",
         "S3_ENDPOINT",
         "S3_REGION",
         "S3_ACCESS_KEY_ID",
@@ -39,6 +68,7 @@
       "cache": false,
       "persistent": true,
       "passThroughEnv": [
+        "JWT_SECRET",
         "S3_ENDPOINT",
         "S3_REGION",
         "S3_ACCESS_KEY_ID",

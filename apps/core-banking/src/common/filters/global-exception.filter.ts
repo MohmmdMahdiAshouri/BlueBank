@@ -58,7 +58,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         body: createErrorEnvelope({
           statusCode: HttpStatus.BAD_REQUEST,
           code: 'VALIDATION_FAILED',
-          message: 'Validation failed',
+          message: 'اطلاعات ارسالی نامعتبر است',
           details,
           path,
           timestamp,
@@ -154,7 +154,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       body: createErrorEnvelope({
         statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
         code: 'INTERNAL_ERROR',
-        message: 'Server error occurred',
+        message: 'خطای داخلی سرور رخ داده است',
         path,
         timestamp,
       }),

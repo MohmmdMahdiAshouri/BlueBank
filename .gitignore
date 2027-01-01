@@ -35,3 +35,8 @@ Thumbs.db
 
 reviews
 .architect
+
+# Design tooling outputs
+.design-diff/
+.playwright-mcp/
+storybook-static/

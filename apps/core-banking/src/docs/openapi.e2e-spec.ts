@@ -121,13 +121,87 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     const occupationPut = spec.paths['/api/v1/enrollments/{publicId}/occupation']?.put;
     const videoPut = spec.paths['/api/v1/enrollments/{publicId}/video']?.put;
 
+    const assertErrorCodeEnum = (
+      response: ResponseObject | undefined,
+      baseComponentName: string,
+      expectedCodes: string[],
+    ) => {
+      assert.deepEqual(response?.content?.['application/json']?.schema, {
+        allOf: [
+          { $ref: `#/components/schemas/${baseComponentName}` },
+          {
+            type: 'object',
+            properties: {
+              error: {
+                type: 'object',
+                properties: {
+                  code: { type: 'string', enum: expectedCodes },
+                },
+                required: ['code'],
+              },
+            },
+            required: ['error'],
+          },
+        ],
+      });
+    };
+
     assert.equal(spec.info.title, 'BlueBank Core Banking API');
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE]);
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE]);
+    assert.ok(spec.components?.schemas?.EnrollmentState);
+    assert.ok(spec.components?.schemas?.EnrollmentOccupationList);
+    assert.ok(spec.components?.schemas?.LoginResponse);
+    assert.ok(spec.components?.schemas?.AuthMeResponse);
+    assert.ok(spec.components?.securitySchemes?.bearer);
+    assert.ok(spec.paths['/api/v1/auth/login']?.post);
+    assert.ok(spec.paths['/api/v1/auth/me']?.get);
+    assert.deepEqual(spec.paths['/api/v1/auth/me']?.get?.security, [{ bearer: [] }]);
+    assert.deepEqual(
+      (verify200?.content?.['application/json']?.schema as SchemaObject | undefined)?.properties
+        ?.data,
+      { $ref: '#/components/schemas/EnrollmentState' },
+    );
+    assert.deepEqual(
+      (spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_CODE] as SchemaObject)?.enum,
+      [
+        'AUTH_TOKEN_INVALID',
+        'BAD_REQUEST',
+        'CHALLENGE_COOLDOWN_ACTIVE',
+        'CHALLENGE_HOURLY_LIMIT_EXCEEDED',
+        'DATABASE_UNAVAILABLE',
+        'ENROLLMENT_ALREADY_ACTIVE',
+        'ENROLLMENT_CHANGED',
+        'ENROLLMENT_EXPIRED',
+        'ENROLLMENT_LOCKED',
+        'ENROLLMENT_NOT_FOUND',
+        'ENROLLMENT_STEP_NOT_ALLOWED',
+        'INTERNAL_ERROR',
+        'INVALID_CREDENTIALS',
+        'INVALID_OCCUPATION',
+        'INVALID_OR_EXPIRED_OTP',
+        'NATIONAL_CODE_TAKEN',
+        'OTP_VERIFY_ATTEMPTS_EXCEEDED',
+        'PAYLOAD_TOO_LARGE',
+        'RATE_LIMITED',
+        'UNSUPPORTED_MEDIA_TYPE',
+        'USERNAME_TAKEN',
+        'USER_DISABLED',
+        'USER_NOT_FOUND',
+        'VALIDATION_FAILED',
+        'VIDEO_REQUIRED',
+        'VIDEO_TOO_LARGE',
+        'VIDEO_TYPE_NOT_ALLOWED',
+      ],
+    );
     assert.ok(healthGet?.responses['200']);
     assert.equal(healthGet?.responses['400'], undefined);
     assert.ok(healthGet?.responses['500']);
-    assert.ok(healthGet?.responses['503']);
+    assertErrorCodeEnum(
+      healthGet?.responses['503'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['DATABASE_UNAVAILABLE'],
+    );
     assert.equal(spec.paths['/api/v1/enrollments/otp'], undefined);
     assert.ok(challengePost?.requestBody);
     assert.ok(challenge200);
@@ -140,12 +214,15 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
       'path',
       'timestamp',
     ]);
-    assert.deepEqual(challenge400?.content?.['application/json']?.schema, {
-      $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE}`,
-    });
-    assert.deepEqual(challenge429?.content?.['application/json']?.schema, {
-      $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
-    });
+    assertErrorCodeEnum(challenge400, OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE, [
+      'VALIDATION_FAILED',
+    ]);
+    assertErrorCodeEnum(challenge429, OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE, [
+      'RATE_LIMITED',
+      'CHALLENGE_COOLDOWN_ACTIVE',
+      'OTP_VERIFY_ATTEMPTS_EXCEEDED',
+      'CHALLENGE_HOURLY_LIMIT_EXCEEDED',
+    ]);
     assert.ok(challenge429?.headers?.['x-request-id']);
     assert.deepEqual(challenge500?.content?.['application/json']?.schema, {
       $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
@@ -153,41 +230,98 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.ok(challenge500?.headers?.['x-request-id']);
     assert.ok(verifyPost?.requestBody);
     assert.ok(verify200);
-    assert.deepEqual(verify400?.content?.['application/json']?.schema, {
-      $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE}`,
-    });
-    assert.deepEqual(verify422?.content?.['application/json']?.schema, {
-      $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
-    });
+    assertErrorCodeEnum(verify400, OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE, [
+      'VALIDATION_FAILED',
+    ]);
+    assertErrorCodeEnum(
+      verifyPost?.responses['409'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['ENROLLMENT_ALREADY_ACTIVE'],
+    );
+    assertErrorCodeEnum(verify422, OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE, [
+      'INVALID_OR_EXPIRED_OTP',
+    ]);
+    assertErrorCodeEnum(
+      verifyPost?.responses['429'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['RATE_LIMITED', 'OTP_VERIFY_ATTEMPTS_EXCEEDED'],
+    );
     assert.deepEqual(verify500?.content?.['application/json']?.schema, {
       $ref: `#/components/schemas/${OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE}`,
     });
     assert.ok(verify422?.headers?.['x-request-id']);
     assert.equal(spec.paths['/api/v1/enrollments/me'], undefined);
     assert.ok(occupationsGet?.responses['200']);
+    assertErrorCodeEnum(
+      occupationsGet?.responses['429'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['RATE_LIMITED'],
+    );
     assert.ok(stateGet?.responses['200']);
-    assert.ok(stateGet?.responses['400']);
-    assert.ok(stateGet?.responses['404']);
+    assertErrorCodeEnum(
+      stateGet?.responses['400'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE,
+      ['VALIDATION_FAILED'],
+    );
+    assertErrorCodeEnum(
+      stateGet?.responses['404'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['ENROLLMENT_NOT_FOUND'],
+    );
+    assertErrorCodeEnum(
+      stateGet?.responses['429'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['RATE_LIMITED'],
+    );
     assert.equal((stateGet?.parameters?.[0] as ParameterObject | undefined)?.name, 'publicId');
-    for (const stepOp of [
-      nationalCodePut,
-      fullNamePut,
-      birthDatePut,
-      referralCodePut,
-      usernamePut,
-      passwordPut,
-      occupationPut,
-    ]) {
+    for (const [stepOp, extraConflictCodes] of [
+      [nationalCodePut, ['NATIONAL_CODE_TAKEN']],
+      [fullNamePut, []],
+      [birthDatePut, []],
+      [referralCodePut, []],
+      [usernamePut, ['USERNAME_TAKEN']],
+      [passwordPut, []],
+      [occupationPut, []],
+    ] as const) {
       assert.ok(stepOp?.requestBody);
       assert.ok(stepOp?.responses['200']);
-      assert.ok(stepOp?.responses['400']);
-      assert.ok(stepOp?.responses['404']);
-      assert.ok(stepOp?.responses['409']);
-      assert.ok(stepOp?.responses['410']);
+      assertErrorCodeEnum(
+        stepOp?.responses['400'] as ResponseObject | undefined,
+        OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE,
+        ['VALIDATION_FAILED'],
+      );
+      assertErrorCodeEnum(
+        stepOp?.responses['404'] as ResponseObject | undefined,
+        OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+        ['ENROLLMENT_NOT_FOUND'],
+      );
+      assertErrorCodeEnum(
+        stepOp?.responses['409'] as ResponseObject | undefined,
+        OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+        [
+          ...extraConflictCodes,
+          'ENROLLMENT_STEP_NOT_ALLOWED',
+          'ENROLLMENT_LOCKED',
+          'ENROLLMENT_CHANGED',
+        ],
+      );
+      assertErrorCodeEnum(
+        stepOp?.responses['410'] as ResponseObject | undefined,
+        OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+        ['ENROLLMENT_EXPIRED'],
+      );
+      assertErrorCodeEnum(
+        stepOp?.responses['429'] as ResponseObject | undefined,
+        OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+        ['RATE_LIMITED'],
+      );
       assert.equal((stepOp?.parameters?.[0] as ParameterObject | undefined)?.name, 'publicId');
     }
-    assert.ok(passwordPut?.responses['429']);
-    assert.ok(occupationPut?.responses['422']);
+    assertErrorCodeEnum(
+      occupationPut?.responses['422'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['INVALID_OCCUPATION'],
+    );
 
     assert.ok(videoPut?.requestBody);
     const videoRequestBody = videoPut?.requestBody as {
@@ -202,13 +336,41 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
       'binary',
     );
     assert.ok(videoPut?.responses['200']);
-    assert.ok(videoPut?.responses['400']);
-    assert.ok(videoPut?.responses['404']);
-    assert.ok(videoPut?.responses['409']);
-    assert.ok(videoPut?.responses['410']);
-    assert.ok(videoPut?.responses['413']);
-    assert.ok(videoPut?.responses['415']);
-    assert.ok(videoPut?.responses['429']);
+    assertErrorCodeEnum(
+      videoPut?.responses['400'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['VALIDATION_FAILED', 'VIDEO_REQUIRED'],
+    );
+    assertErrorCodeEnum(
+      videoPut?.responses['404'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['ENROLLMENT_NOT_FOUND'],
+    );
+    assertErrorCodeEnum(
+      videoPut?.responses['409'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['ENROLLMENT_STEP_NOT_ALLOWED', 'ENROLLMENT_LOCKED', 'ENROLLMENT_CHANGED'],
+    );
+    assertErrorCodeEnum(
+      videoPut?.responses['410'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['ENROLLMENT_EXPIRED'],
+    );
+    assertErrorCodeEnum(
+      videoPut?.responses['413'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['VIDEO_TOO_LARGE'],
+    );
+    assertErrorCodeEnum(
+      videoPut?.responses['415'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['VIDEO_TYPE_NOT_ALLOWED'],
+    );
+    assertErrorCodeEnum(
+      videoPut?.responses['429'] as ResponseObject | undefined,
+      OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE,
+      ['RATE_LIMITED'],
+    );
     assert.equal((videoPut?.parameters?.[0] as ParameterObject | undefined)?.name, 'publicId');
   });
 

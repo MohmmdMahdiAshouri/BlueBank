@@ -3,9 +3,9 @@ import { ApiBody, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import type { z } from 'zod';
 import { DEFAULT_SUCCESS_MESSAGE, ResultMessage } from '../common/result/result.decorators';
 import {
+  createApiErrorResponseSchema,
   createApiSuccessOpenApiSchema,
   OPENAPI_COMPONENT_SCHEMAS,
-  openApiComponentRef,
   zodToOpenApiSchema,
 } from './openapi';
 
@@ -15,6 +15,9 @@ const DEFAULT_ERROR_DESCRIPTIONS: Record<number, string> = {
   [HttpStatus.FORBIDDEN]: 'Operation forbidden',
   [HttpStatus.NOT_FOUND]: 'Resource not found',
   [HttpStatus.CONFLICT]: 'Resource conflict',
+  [HttpStatus.GONE]: 'Resource expired or no longer available',
+  [HttpStatus.PAYLOAD_TOO_LARGE]: 'Payload exceeds size limit',
+  [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: 'Unsupported media type',
   [HttpStatus.UNPROCESSABLE_ENTITY]: 'Business rule validation failed',
   [HttpStatus.TOO_MANY_REQUESTS]: 'Rate limit exceeded',
   [HttpStatus.INTERNAL_SERVER_ERROR]: 'Server error occurred',
@@ -31,6 +34,7 @@ export interface ApiEndpointResponseOption {
 export interface ApiEndpointErrorOption {
   status: number;
   description?: string;
+  codes?: readonly string[];
 }
 
 export interface ApiEndpointParamOption {
@@ -125,20 +129,23 @@ export function ApiEndpoint(options: ApiEndpointOptions): MethodDecorator {
 
   for (const errorEntry of options.errors ?? []) {
     const status = typeof errorEntry === 'number' ? errorEntry : errorEntry.status;
+    const codes = typeof errorEntry === 'number' ? undefined : errorEntry.codes;
     const description =
       (typeof errorEntry === 'number' ? undefined : errorEntry.description) ??
       DEFAULT_ERROR_DESCRIPTIONS[status] ??
       'Request failed';
-    const componentName =
-      status === HttpStatus.BAD_REQUEST
-        ? OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE
-        : OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE;
+    const isPureValidationError =
+      status === HttpStatus.BAD_REQUEST &&
+      (!codes || codes.length === 0 || (codes.length === 1 && codes[0] === 'VALIDATION_FAILED'));
+    const componentName = isPureValidationError
+      ? OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE
+      : OPENAPI_COMPONENT_SCHEMAS.API_ERROR_RESPONSE;
 
     decorators.push(
       ApiResponse({
         status,
         description,
-        schema: openApiComponentRef(componentName),
+        schema: createApiErrorResponseSchema(componentName, codes),
       }),
     );
   }

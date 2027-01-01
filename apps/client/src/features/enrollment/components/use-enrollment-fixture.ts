@@ -1,0 +1,28 @@
+'use client';
+
+import { createContext, useContext, useEffect } from 'react';
+import { useAppSearchParams } from '@/lib/navigation';
+import { resolveFixture, type EnrollmentFixtureConfig } from '../dev/fixtures';
+import { useEnrollmentDraftStore } from '../store/enrollment-draft-store';
+
+export const EnrollmentFixtureContext = createContext<EnrollmentFixtureConfig | null | undefined>(
+  undefined,
+);
+
+export function useEnrollmentFixture(): EnrollmentFixtureConfig | null {
+  const searchParams = useAppSearchParams();
+  const overrideFixture = useContext(EnrollmentFixtureContext);
+  const hydrateFromFixture = useEnrollmentDraftStore((state) => state.hydrateFromFixture);
+  const fixtureId = searchParams.get('fixture');
+  const fixture = overrideFixture !== undefined ? overrideFixture : resolveFixture(fixtureId);
+
+  useEffect(() => {
+    if (!fixture?.draft) {
+      return;
+    }
+
+    hydrateFromFixture(fixture.draft);
+  }, [fixture, hydrateFromFixture]);
+
+  return fixture;
+}

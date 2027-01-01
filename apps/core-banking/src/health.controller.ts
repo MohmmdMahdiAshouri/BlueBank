@@ -2,7 +2,6 @@ import { Controller, Get, HttpStatus, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { z } from 'zod';
-import { Public } from './modules/auth/decorators/public.decorator';
 import { DatabaseService } from './common/database/database.service';
 import { AppException } from './common/exceptions/app.exception';
 import { ApiEndpoint } from './docs/api-endpoint.decorator';
@@ -16,7 +15,6 @@ const healthResponseSchema = z.object({
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
 @ApiTags('Health')
-@Public()
 @SkipThrottle({ short: true, long: true })
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
@@ -30,7 +28,13 @@ export class HealthController {
       description: 'Service and database are healthy',
       schema: healthResponseSchema,
     },
-    errors: [HttpStatus.SERVICE_UNAVAILABLE],
+    errors: [
+      {
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        description: 'Service or database is unavailable',
+        codes: ['DATABASE_UNAVAILABLE'],
+      },
+    ],
   })
   async check(): Promise<HealthResponse> {
     const isDatabaseHealthy = await this.databaseService.checkHealth();

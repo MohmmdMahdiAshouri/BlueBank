@@ -4,11 +4,36 @@ import { AppException } from '../../../common/exceptions/app.exception';
 
 export const MAX_VIDEO_FILE_SIZE_BYTES = 20 * 1024 * 1024;
 export const MAX_VIDEO_HEADER_SNIFF_BYTES = 4096;
+export const VIDEO_HEADER_SNIFF_TIMEOUT_MS = 10_000;
 
 const MP4_FTYP_OFFSET = 4;
-const MP4_MIN_HEADER_BYTES = 8;
+const MP4_MIN_HEADER_BYTES = 16;
+const MP4_MAX_FTYP_BOX_SIZE = 4096;
 const EBML_MIN_HEADER_BYTES = 4;
 const EBML_DOCTYPE_ELEMENT_ID = 0x4282;
+
+const ALLOWED_MP4_MAJOR_BRANDS = new Set([
+  'isom',
+  'iso2',
+  'iso3',
+  'iso4',
+  'iso5',
+  'iso6',
+  'mp41',
+  'mp42',
+  'avc1',
+  'hev1',
+  'hvc1',
+  'M4V ',
+  'M4VP',
+  'qt  ',
+  'dash',
+  '3gp4',
+  '3gp5',
+  '3gp6',
+  '3gp7',
+  '3g2a',
+]);
 
 export interface DetectedVideoFormat {
   ext: 'mp4' | 'webm';
@@ -195,13 +220,26 @@ function isEbmlMagic(buffer: Buffer): boolean {
 }
 
 function isMp4FtypMagic(buffer: Buffer): boolean {
-  return (
-    buffer.length >= MP4_MIN_HEADER_BYTES &&
+  if (buffer.length < MP4_MIN_HEADER_BYTES) {
+    return false;
+  }
+
+  const boxSize = buffer.readUInt32BE(0);
+  if (boxSize < MP4_MIN_HEADER_BYTES || boxSize > MP4_MAX_FTYP_BOX_SIZE) {
+    return false;
+  }
+
+  const boxTypeMatches =
     buffer[MP4_FTYP_OFFSET] === 0x66 &&
     buffer[MP4_FTYP_OFFSET + 1] === 0x74 &&
     buffer[MP4_FTYP_OFFSET + 2] === 0x79 &&
-    buffer[MP4_FTYP_OFFSET + 3] === 0x70
-  );
+    buffer[MP4_FTYP_OFFSET + 3] === 0x70;
+  if (!boxTypeMatches) {
+    return false;
+  }
+
+  const majorBrand = buffer.subarray(8, 12).toString('ascii');
+  return ALLOWED_MP4_MAJOR_BRANDS.has(majorBrand);
 }
 
 export function detectVideoFormat(buffer: Buffer): VideoMagicDetectionResult {
@@ -214,6 +252,15 @@ export function detectVideoFormat(buffer: Buffer): VideoMagicDetectionResult {
   }
 
   if (buffer.length < MP4_MIN_HEADER_BYTES) {
+    if (
+      buffer.length >= 8 &&
+      (buffer[MP4_FTYP_OFFSET] !== 0x66 ||
+        buffer[MP4_FTYP_OFFSET + 1] !== 0x74 ||
+        buffer[MP4_FTYP_OFFSET + 2] !== 0x79 ||
+        buffer[MP4_FTYP_OFFSET + 3] !== 0x70)
+    ) {
+      return { status: 'invalid' };
+    }
     return { status: 'incomplete' };
   }
 
@@ -235,10 +282,21 @@ export function detectVideoHeader(buffer: Buffer): DetectedVideoFormat | null {
 
 export function prepareVideoStream(
   fileStream: Readable & { truncated?: boolean },
+  headerSniffTimeoutMs: number = VIDEO_HEADER_SNIFF_TIMEOUT_MS,
 ): Promise<PreparedVideoStream> {
   if (fileStream.truncated) {
     fileStream.destroy();
     return Promise.reject(createVideoTooLargeException());
+  }
+
+  if (fileStream.errored) {
+    return Promise.reject(fileStream.errored);
+  }
+
+  if (fileStream.destroyed && !fileStream.readableEnded) {
+    return Promise.reject(
+      new AppException('VIDEO_REQUIRED', HttpStatus.BAD_REQUEST, 'ارسال فایل ویدیو ناتمام ماند'),
+    );
   }
 
   const outputStream = new PassThrough();
@@ -248,13 +306,23 @@ export function prepareVideoStream(
     const headerChunks: Buffer[] = [];
     let headerBytes = 0;
     let sniffSettled = false;
+    let sniffTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearSniffTimer = () => {
+      if (sniffTimer !== undefined) {
+        clearTimeout(sniffTimer);
+        sniffTimer = undefined;
+      }
+    };
 
     const detachSniffListeners = () => {
+      clearSniffTimer();
       fileStream.off('readable', onReadable);
       fileStream.off('end', onEnd);
     };
 
     const detachRuntimeListeners = () => {
+      clearSniffTimer();
       fileStream.off('limit', onLimit);
       fileStream.off('error', onError);
       fileStream.off('close', onClose);
@@ -369,10 +437,25 @@ export function prepareVideoStream(
       }
     };
 
+    sniffTimer = setTimeout(() => {
+      failBeforeReady(
+        new AppException(
+          'VIDEO_REQUIRED',
+          HttpStatus.BAD_REQUEST,
+          'ارسال فایل ویدیو ناتمام ماند یا ساختار درخواست نامعتبر است',
+        ),
+      );
+    }, headerSniffTimeoutMs);
+    sniffTimer.unref();
+
     fileStream.on('limit', onLimit);
     fileStream.on('error', onError);
     fileStream.on('close', onClose);
     fileStream.on('readable', onReadable);
     fileStream.on('end', onEnd);
+
+    if (fileStream.readableLength > 0) {
+      onReadable();
+    }
   });
 }

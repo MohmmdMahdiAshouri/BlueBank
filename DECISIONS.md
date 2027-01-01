@@ -737,3 +737,179 @@
 - **ریسک فورک جامعه‌محور Silo**: Silo محصول یک وندور تجاری نیست؛ این ریسک با استفاده انحصاری از پروتکل استاندارد S3 در `@aws-sdk/client-s3` به‌طور کامل مهار شده است.
 - **افزوده شدن وابستگی‌های `@fastify/multipart`، `@aws-sdk/client-s3`، `@aws-sdk/lib-storage` و `uuid`**: نیازمند پایش دوره‌ای امنیتی.
 - **باقی ماندن آبجکت‌های یتیم ناشی از Crash سخت پروسه**: پاک‌سازی آبجکت‌های رهاشده در اثر سقوط ناگهانی سرور خارج از محدوده این فاز بوده و از طریق Lifecycle Policy باکت در زیرساخت مدیریت می‌شود.
+
+---
+
+## ADR 0016: مقاوم‌سازی هم‌زمانی چالش OTP، پایداری انقضای تنبل و سخت‌گیری قرارداد ورودی/رسانه در `EnrollmentsModule`
+
+- **وضعیت (Status):** تأییدشده (Accepted)
+- **تاریخ:** 2026-12-23
+- **ذی‌نفعان (Stakeholders):** تیم Backend (`core-banking`)، تیم امنیت، تیم Frontend (`client`)
+
+### ۱. زمینه و صورت مسئله (Context & Problem Statement)
+
+در پی ممیزی ۸ دسته‌ای Edge-Case روی ماژول `enrollments`، سه دسته آسیب‌پذیری و ناهماهنگی رفتاری واقعی روی سرویس‌های PostgreSQL، Redis و Silo کشف شد:
+
+1. **شمارش تلاش‌های در حال پردازش به‌عنوان شکست قطعی و نبود جبران‌سازی Redis/DB:** در موتور مشترک OTP (`otp-challenge.redis-scripts.ts`)، افزودن درخواست‌های در حال بررسی Argon2id به `verifyHourlyKey` باعث می‌شد درخواست‌های هم‌زمان معتبر (یا رقابت ۴ کد غلط با ۱ کد درست) چالش فعال را پیش از پایان هش حذف و شماره کاربر را برای ۱ ساعت قفل کنند. همچنین مصرف OTP پیش از `flush` دیتابیس بدون بازگردانی باقیمانده TTL هنگام خطای موقت PostgreSQL، و عدم نگاشت خطای یکتایی `enrollments_phone_number_active_unique` باعث تجربه شکست غیرمنتظره (`500`) می‌شد.
+2. **نقص اعتبارسنجی استریم ویدیو و خطر Hang در آپلود multipart ناقص:** بررسی `ftyp` فقط با ۸ بایت باعث پذیرش فایل‌های جعلی (مانند `AAAAftyp`) می‌شد و نبود بررسی `fileStream.errored` / `fileStream.destroyed` در `prepareVideoStream` باعث قفل شدن همیشگی درخواست در آپلودهای multipart ناقص (شروع‌شده با هدر معتبر بدون boundary پایانی) می‌گردید. همچنین پاسخ `413` روی استریم chunked بدون `Connection: close` می‌توانست shutdown سرور را معطل نگه دارد.
+3. **ناهماهنگی‌های دامنه و قرارداد API فارسی:** رد شدن نام‌های معتبر فارسی دارای نیم‌فاصله (`\u200c`)، نبود سقف سنی در `birthDate`، عدم ماندگاری وضعیت `EXPIRED` در دیتابیس روی گام‌های متنی، پذیرش `Content-Type: text/plain` توسط parser پیش‌فرض Fastify (برگشت `400` به‌جای `415`) و انگلیسی بودن پیام‌های سطح بالای `GlobalExceptionFilter` و `FASTIFY_CLIENT_ERRORS`.
+
+_(موضوع اتصال مالکیت/نشست برای مسیرهای `/:publicId/*` جهت پوشش BOLA/IDOR عمداً از دامنه این ADR خارج بوده و در چارچوب `AuthModule` / ADR 0014 پیاده‌سازی خواهد شد.)_
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+1. **جداسازی کامل In-Flight Concurrency از شکست‌های قطعی OTP و بازیابی امن باقیمانده TTL:**
+   - افزودن کلید مجزای `verifyInflightKey` (`TTL = 30s`) در `otp-challenge.redis-scripts.ts` و `enrollment-challenge.crypto.ts` به‌طوری‌که سقف موازی ۵ درخواست برای مهار CPU/RAM DoS همچنان حفظ شود، اما تنها شکست‌های _تأییدشده_ پس از Argon2id وارد `verifyHourlyKey` شده و حق حذف `challengeKey` داشته باشند.
+   - بازگرداندن `PTTL` باقیمانده از `CONSUME_OTP_CHALLENGE_LUA` و افزودن `RESTORE_OTP_CHALLENGE_LUA` (`SET ... PX <pttl> NX`) برای بازیابی امن OTP در خطاهای غیرمنتظره PostgreSQL (بدون بازنویسی چالش جدیدتر) و نگاشت `UniqueConstraintViolationException` روی `enrollments_phone_number_active_unique` به `409 ENROLLMENT_ALREADY_ACTIVE`.
+2. **سخت‌گیری هدر MP4 و پیشگیری از Hang در استریم ویدیو:**
+   - الزام به حداقل `16` بایت هدر ISO BMFF `ftyp`، کنترل بازه `boxSize` (`16..4096`) و لیست سفید `majorBrand` در `video-stream.util.ts`.
+   - بررسی فوری `fileStream.errored` و `fileStream.destroyed && !fileStream.readableEnded`، تخلیه بافر اولیه و اعمال `VIDEO_HEADER_SNIFF_TIMEOUT_MS = 10_000` (با `timer.unref()`).
+   - ارسال هدر `Connection: close` روی پاسخ `413 VIDEO_TOO_LARGE` در `EnrollmentsController.uploadVideo`.
+3. **یکسان‌سازی انقضای تنبل، ورودی‌های فارسی/KYC و پیام‌های خطای سطح بالا:**
+   - متمرکزسازی بررسی و ثبت انقضا در `assertCanExecuteStepOrExpire` برای تمام گام‌های نوشتنی (`applyTextStep`، `applyUniqueStep`، `setPassword`، `setOccupation` و `uploadVideo`).
+   - پشتیبانی از نیم‌فاصله معتبر (`\u200c`) با رد توالی‌های نامعتبر در `enrollment-full-name.schema.ts` و افزودن سقف سنی `120` سال در منطقه زمانی `Asia/Tehran` در `enrollment-birth-date.schema.ts`.
+   - حذف parser پیش‌فرض `text/plain` در `AppModule.onModuleInit` جهت بازگرداندن `415 UNSUPPORTED_MEDIA_TYPE` و فارسی‌سازی پیام‌های سطح بالای `GlobalExceptionFilter`، `http-exception.mapper.ts` و نمونه‌های OpenAPI مطابق سیاست `apps/core-banking/AGENTS.md`.
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- حذف race condition قفل‌شدن کاذب OTP زیر بار هم‌زمان.
+- مقاوم‌سازی مسیر `/verify` در برابر خطاهای گذرای دیتابیس بدون بازنویسی چالش جدیدتر.
+- بستن بردار DoS آپلود multipart ناقص و جعل ساده هدر MP4.
+- سازگاری کامل وضعیت `EXPIRED` در تمام اندپوینت‌ها و انطباق کامل پیام‌های خطا با سیاست فارسی‌سازی `core-banking`.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- استفاده از یک کلید Redis اضافه (`verifyInflightKey`) با `TTL = 30s` به ازای هر شماره در حال بررسی (حافظه ناچیز و خودپاک‌شونده در صورت crash).
+- احتمال رد شدن فایل‌های ویدیویی غیرمتعارف با `majorBrand` خارج از لیست سفید؛ در صورت نیاز مشتریان واقعی باید برندهای جدید آگاهانه اضافه شوند.
+- نیاز به به‌روزرسانی کلاینت/تست‌هایی که قبلاً متن انگلیسی `"Validation failed"`، `"Invalid JSON request body"` یا `"Server error occurred"` را چک می‌کردند (معیار اصلی کلاینت باید `error.code` باشد).
+- عدم تغییر رفتار BOLA/IDOR روی `/:publicId/*` تا زمان اتصال مجوزدهی در ماژول احراز هویت.
+
+---
+
+## ADR 0017: جایگزینی صفحه موقت `/dev/components` با Storybook 11 مبتنی بر Webpack 5 (`@storybook/nextjs`) در `apps/client`
+
+- **وضعیت**: پذیرفته‌شده (Accepted)
+- **تاریخ**: ۲۰۲۶-۱۲-۲۶
+- **ذینفعان**: تیم فرانت‌اند (`@repo/client`)، تیم طراحی/UI، تیم آموزشی
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+در فاز ۱ راه‌اندازی `apps/client`، برای بررسی توکن‌های طراحی، تایپوگرافی فارسی و کامپوننت‌های پایه (`src/components/ui/`) یک مسیر موقت داخلی به نام `/dev/components` ساخته شده بود. با پیشروی پروژه و تکمیل ۱۳ صفحه ثبت‌نام (`E01` تا `E13`)، این رویکرد محدودیت‌های زیر را ایجاد می‌کرد:
+
+1. **آلودگی مسیرهای اپلیکیشن و ریسک نشت به پروداکشن**: نگهداری ابزار مستندسازی و نمایش کامپوننت‌ها داخل `src/app/dev/**` نیازمند گاردهای محیطی (`isFixturesEnabled`) و حذف دستی در آینده بود و مرز بین اپلیکیشن نهایی و کاتالوگ طراحی را مبهم می‌کرد.
+2. **نبود تعامل ایزوله و کنترل‌های زنده**: صفحه ایستا فاقد تغییر زنده پراپ‌ها (Controls)، جابه‌جایی سریع تم روشن/تاریک، تغییر Viewport (موبایل `390×844` در برابر دسکتاپ `1280×800`) و ایزوله‌سازی هر کامپوننت و وضعیت (`state`) بود.
+3. **محدودیت سیاست عدم استفاده از Vite/Vitest در `apps/client`**: مطابق تصمیم معماری پروژه (`apps/client/AGENTS.md`)، استفاده از `vite` و `vitest` در `apps/client` مجاز نیست (مخصوص `apps/panel`)؛ بنابراین استفاده از `@storybook/nextjs-vite` رد شد و راهکار کاتالوگ باید با اکوسیستم Webpack 5 / Next.js سازگار می‌ماند.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+تصمیم گرفته شد صفحه موقت `/dev/components` به‌طور کامل حذف شود و **Storybook 11 (`storybook@11.1.0` + `@storybook/nextjs@11.1.0` مبتنی بر Webpack 5)** به عنوان محیط رسمی کاتالوگ کامپوننت‌ها و صفحات در `apps/client` جایگزین گردد:
+
+1. **حذف کامل مسیر توسعه داخلی**: فایل‌های `apps/client/src/app/dev/components/page.tsx` و `apps/client/src/components/dev/components-showcase.tsx` حذف شدند تا مسیر `/dev/components` در بیلد پروداکشن نیز `404` برگرداند.
+2. **پیکربندی ایزوله و منطبق با RTL و تم روشن/تاریک**:
+   - فایل‌های `apps/client/.storybook/main.ts` (`framework: '@storybook/nextjs'`، غیرفعال‌سازی تله‌متری و مانت فونت `Vazirmatn-Variable.woff2` از طریق `staticDirs`) و `apps/client/.storybook/preview.tsx` (اتصال `AppProviders`، نوار ابزار `light`/`dark` متصل به `next-themes`، `dir="rtl" lang="fa"` و Viewportهای `mobile390` و `desktop1280`) ایجاد شدند.
+   - فایل قفل تولیدشده توسط Storybook 11 (`apps/client/.storybook/storybook.lock`) برای تکرارپذیری محیط نگهداری می‌شود.
+3. **ساختار تفکیک‌شده Storyها**:
+   - Storyهای توکن‌ها، تایپوگرافی، آیکون‌ها و کامپوننت‌های پایه در `apps/client/src/stories/` قرار می‌گیرند.
+   - Storyهای کامل فیچر ثبت‌نام (`E01` تا `E13` و تمامی `fixture`های آن) بدون اختلاط با کد کامپوننت‌ها، در پوشه اختصاصی `apps/client/src/features/enrollment/stories/` نگهداری می‌شوند و با `NEXT_PUBLIC_FIXTURES=1` در اسکریپت‌های `storybook` و `build-storybook` به‌صورت قطعی (deterministic) اجرا می‌گردند.
+4. **یکپارچه‌سازی با مونوریپو**: اسکریپت‌های `storybook` و `build-storybook` به `apps/client/package.json`، تسک‌های متناظر به `turbo.json`، پوشه خروجی `storybook-static/` به `.gitignore` و قوانین ESLint افزوده شدند و در `pnpm-workspace.yaml` بیلد اسکریپت `core-js-pure` با `false` قفل شد.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **کاتالوگ زنده و ایزوله**: بررسی مستقل هر کامپوننت و تمام وضعیت‌های صفحات `enrollment` در هر دو تم روشن/تاریک و اندازه‌های موبایل/دسکتاپ بدون راه‌اندازی جریان کامل اپلیکیشن.
+- **پاک ماندن روت‌های پروداکشن**: حذف کامل `src/app/dev/**` و حفظ سادگی ساختار CSR-only اپلیکیشن.
+- **حفظ مرز قابل حمل بودن React و سیاست عدم استفاده از Vite**: عدم افزودن `vite`/`vitest` به `apps/client` و ایزوله ماندن منطق صفحات از کدهای Storybook.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **هشدار منسوخ شدن در Storybook 12**: بیلدر Webpack در `@storybook/nextjs` لاگ deprecation برای حذف در Storybook 12 (به نفع `@storybook/nextjs-vite`) نمایش می‌دهد؛ در زمان ارتقای آینده یا پس از مهاجرت `apps/client` از Next.js به React خالص، باید میان بازنگری سیاست Vite یا مهاجرت به `@storybook/react-webpack5` تصمیم‌گیری شود.
+- **افزودن وابستگی‌های `devDependencies`**: افزودن `storybook@11.1.0` و `@storybook/nextjs@11.1.0` (با `core-js-pure: false` در `pnpm-workspace.yaml`) زمان نصب و بیلد کاتالوگ را افزایش می‌دهد.
+- **سرعت پایین‌تر بیلد Webpack نسبت به Turbopack**: بیلد ایستا (`storybook build`) کندتر از بیلد Turbopack در Next.js است و تنها به صورت مجزا (`pnpm --filter @repo/client build-storybook`) اجرا می‌شود.
+
+---
+
+## ADR 0018: یکپارچه‌سازی فرانت‌اند و بک‌اند ثبت‌نام با پکیج `@repo/contracts`، لایه API استاندارد و تعویق توکن/احراز هویت
+
+- **وضعیت**: پیشنهادی (Proposed)
+- **تاریخ**: ۲۰۲۶-۱۲-۲۶
+- **ذینفعان**: تیم‌های فرانت‌اند (`client` و `panel`)، بک‌اند (`core-banking`)، امنیت و QA
+
+---
+
+### ۱. مسئله و دلیل (Context & Problem Statement)
+
+با تکمیل ماژول `enrollments` در `apps/core-banking` و ۱۳ صفحه ثبت‌نام (`E01` تا `E13`) در `apps/client`، اتصال واقعی فرانت‌اند به بک‌اند با چالش‌های زیر روبه‌رو است:
+
+1. **واگرایی قراردادها میان Mock و بک‌اند واقعی**: پیاده‌سازی فعلی `apps/client` بر پایه سرویس Mock نوشته شده و در مسیرها، شکل بدنه درخواست‌ها، قوانین اعتبارسنجی، سقف حجم ویدیو (۱۰ در برابر ۲۰ مگابایت) و کدهای خطا با `core-banking` هماهنگ نیست.
+2. **نبود منبع واحد تایپ‌های HTTP و کدهای خطا**: سند OpenAPI در `/openapi.json` تولید می‌شود، اما کدهای خطای دامنه‌ای (`error.code`) هر مسیر به‌صورت `enum` در آن ثبت نشده‌اند و پکیج اشتراکی قراردادها (`packages/contracts`) برای مصرف کلاینت‌ها (`client` و در آینده `panel`) وجود ندارد.
+3. **نبود لایه API اشتراکی و استاندارد**: نبود کلاینت HTTP مشترک، کلاس خطای واحد (`ApiError`) و مدیریت متمرکز خطاها باعث تکرار کد و وابستگی مستقیم صفحات به جزئیات `fetch` و `XMLHttpRequest` می‌شود.
+4. **آماده‌نبودن زیرساخت احراز هویت و توکن در این مرحله**: ماژول `AuthModule` (ADR 0014) پیش‌تر آرشیو شده و اتصال نشست/توکن ثبت‌نام به تعویق افتاده است؛ بنابراین طراحی یکپارچه‌سازی باید بدون توکن و آماده برای اتصال آینده احراز هویت انجام شود.
+5. **محدودیت تست E2E با هش `Argon2id` (ADR 0009)**: کد OTP در Redis به‌صورت متن خام ذخیره نمی‌شود، در نتیجه تست‌های E2E نمی‌توانند کد را مستقیم از Redis بخوانند.
+
+---
+
+### ۲. تصمیم و راهکار (Decision & Solution)
+
+1. **بک‌اند به‌عنوان تنها منبع حقیقت و تغییرات محدود در `core-banking`**:
+   - تمام مسیرها، بدنه‌ها، قوانین اعتبارسنجی، ترتیب مراحل، وضعیت‌ها و کدهای خطا از `apps/core-banking` تبعیت می‌کنند.
+   - مستندسازی کدهای خطای هر مسیر به‌صورت `enum` روی فیلد `error.code` در OpenAPI از طریق توسعه دکوراتور موجود `ApiEndpoint` در `src/docs/api-endpoint.decorator.ts` (بدون تغییر مقدار هیچ کد خطای فعلی).
+   - افزودن `exposedHeaders: ['x-request-id']` به پیکربندی CORS در `src/main.ts` تا مرورگر بتواند شناسه درخواست را از هدر پاسخ (مطابق قرارداد ADR 0008 بدون افزودن `meta` به بدنه JSON) در `ApiError.requestId` بخواند.
+   - خروجی `GET /api/v1/enrollments/:publicId` فعلاً بدون تغییر و محدود به `EnrollmentState` (`{ publicId, status, currentStep, expiresAt }`) باقی می‌ماند (بدون prefill فرم‌ها از سرور).
+
+2. **پکیج اشتراکی قراردادها (`packages/contracts` با نام `@repo/contracts`)**:
+   - افزودن `packages/*` به `pnpm-workspace.yaml` و ساخت پکیج `@repo/contracts` هماهنگ با ساختار Turborepo.
+   - استفاده از `openapi-typescript` به‌عنوان `devDependency` و اسکریپت `contracts:generate` برای دریافت `/openapi.json` از بک‌اند `development` (`http://localhost:4000/openapi.json`) و تولید فایل تایپ Commit‌شده.
+   - صدور aliasهای خوانا شامل `paths`، اسکیماها (`EnrollmentState`، `EnrollmentOccupationList` و…) و union کدهای خطا برای مصرف `apps/client` (و در آینده `apps/panel`). بک‌اند این پکیج را ایمپورت نمی‌کند و `pnpm build` نیازمند اجرای بک‌اند نیست.
+
+3. **لایه API استاندارد در `apps/client` (قابل استفاده مجدد در سایر فیچرها و `panel`)**:
+   - ایجاد لایه اشتراکی مستقل از فیچر در `src/lib/api/`:
+     - `client.ts`: رپر `fetch` با `NEXT_PUBLIC_API_URL` (بدون مقدار fallback در کد)، JSON، timeout، باز کردن envelope استاندارد ADR 0008 (`success`) و خواندن `x-request-id`.
+     - `upload.ts`: آپلود استریمی/multipart با `XMLHttpRequest` دارای درصد پیشرفت (`0–100`) و `AbortSignal`.
+     - `api-error.ts`: کلاس `ApiError` شامل `{ code, status, requestId, details }` با کدهای سمت کلاینت `NETWORK`، `TIMEOUT` و `UNKNOWN`.
+     - `messages.ts`: نگاشت فارسی کدهای خطای مشترک (صفحات هرگز متن خام خطای سرور را نمایش نمی‌دهند).
+   - ایجاد لایه فیچرمحور در `src/features/<feature>/api/`: `endpoints.ts`، `query-keys.ts`، `hooks.ts`، `mappers.ts` (تبدیل شمسی ↔ میلادی) و `messages.ts` (موجود در ریشه فیچر یا انتقال/تجمیع بدون تغییر رفتار).
+   - صفحات فقط از هوک‌های TanStack Query استفاده می‌کنند؛ خطای session-lost (`ENROLLMENT_NOT_FOUND` و `ENROLLMENT_EXPIRED`) و خطای تداخل مرحله (`ENROLLMENT_STEP_NOT_ALLOWED`، `ENROLLMENT_CHANGED` و `ENROLLMENT_LOCKED`) به‌صورت متمرکز از طریق `QueryCache`/`MutationCache` و هندلر ثبت‌شده فیچر در `app-providers.tsx` مدیریت می‌شوند.
+   - همگام‌سازی کامل اسکیماهای Zod فرانت‌اند با بک‌اند (شامل سقف ۲۰ مگابایتی MP4/WebM، نام و نام خانوادگی مجزا با پشتیبانی نیم‌فاصله معتبر، تاریخ تولد میلادی با سن ۱۸–۱۲۰ به وقت تهران، `username` چهار تا سی کاراکتر بدون نقطه، `password` هشت تا شصت‌وچهار کاراکتر با حداقل یک حرف و عدد، و `referralCode` شش تا بیست کاراکتر یا `null`).
+   - نگهداری صرفاً داده‌های غیرسروری در Zustand draft (پذیرش قوانین و شماره موبایل پیش از `verify`) و ثبت `Register.defaultError = ApiError` در TanStack Query.
+
+4. **آدرس‌دهی `publicId` در URL و تعویق کامل توکن/احراز هویت**:
+   - حفظ پیشوند `/enroll` و انتقال مسیرهای پس از تایید OTP به `/enroll/[publicId]/<step>`.
+   - گارد مراحل در `enrollment-route-guard.tsx` / `steps.ts` بر پایه `currentStep` برگشتی از سرور کار می‌کند (ورود به مرحله جاری یا مراحل قبلی مجاز است؛ در غیر این صورت ریدایرکت به مسیر `currentStep`).
+   - توکن ثبت‌نام، `Authorization: Bearer`، کوکی نشست، `auth-token.ts`، `EnrollmentTokenGuard`، `ENROLLMENT_TOKEN_INVALID` و تغییر عدم ابطال توکن پس از آپلود ویدیو عمداً از دامنه این یکپارچه‌سازی حذف شده‌اند تا پس از پیاده‌سازی فیچر احراز هویت (ADR 0014) به این لایه متصل شوند.
+
+5. **حذف سرویس Mock و حفظ Fixtureهای طراحی**:
+   - حذف `mock-enrollment-service.ts`، `http-enrollment-service.ts`، اینترفیس `EnrollmentService`، سوئیچ `api/index.ts` و متغیر `NEXT_PUBLIC_ENROLLMENT_SERVICE`.
+   - حفظ `?fixture=` در `dev/fixtures.ts` و Storybook با بازنویسی داده‌ها بر اساس شکل واقعی پاسخ‌های بک‌اند (ابزار طراحی dev-only، نه Mock شبکه).
+
+6. **استراتژی تست E2E با حفظ `ADR 0009`**:
+   - اجرای مسیر موفق روی بک‌اند واقعی (PostgreSQL 18، Redis و Silo از `compose.yaml`) و شبیه‌سازی خطاهای غیردeterministic (قطعی شبکه، `500`، Rate Limit) با `page.route` در Playwright.
+   - بدون تغییر ADR 0009 و بدون ذخیره OTP خام در Redis؛ تست E2E کد OTP را در محیط `development` از لاگ `debug` بک‌اند (`Enrollment OTP for <phone>: <otp>`) می‌خواند.
+
+---
+
+### ۳. هزینه‌ها و پیامدها (Consequences & Costs)
+
+#### دستاوردهای مثبت (Positive Impacts):
+
+- **قرارداد کاملاً Type-Safe بین بک‌اند و کلاینت‌ها**: تغییرات بک‌اند پس از اجرای `contracts:generate` در مرحله `typecheck` بلافاصله در `apps/client` (و در آینده `apps/panel`) کشف می‌شوند.
+- **بیلد مستقل و کش‌پذیر در Turborepo**: فایل تولیدشده Commit می‌شود؛ پس `pnpm build` نیازی به اجرای زنده بک‌اند ندارد.
+- **آمادگی کامل برای اتصال احراز هویت آینده**: تفکیک `src/lib/api/` و `publicId` در URL اجازه می‌دهد در فاز Auth تنها هدر/کوکی نشست، `auth-token.ts` و کد `401` به همین لایه افزوده شوند.
+- **حفظ امنیت Redis (ADR 0009)**: هیچ سازوکار plaintext برای OTP به Redis اضافه نمی‌شود.
+
+#### هزینه‌ها و سبک‌سنگین‌ها (Costs & Trade-offs):
+
+- **افزوده شدن وابستگی `openapi-typescript`** به `devDependencies` در پکیج جدید `@repo/contracts`.
+- **عدم prefill فرم‌ها از سرور در بازگشت به مراحل قبل**: تا زمانی که `GET :publicId` صرفاً `EnrollmentState` برمی‌گرداند، فیلدهای ذخیره‌شده از سرور بازیابی نمی‌شوند.
+- **نیاز به بازآوری دستی قرارداد پس از تغییرات API**: هر تغییر در روت‌ها یا DTOهای `core-banking` نیازمند اجرای `contracts:generate` در محیط توسعه است.
+- **وابستگی موقت E2E به لاگ `development` بک‌اند**: در صورت تغییر فرمت پیام لاگ `debug` در `enrollments.service.ts`، هلپر تست E2E هم باید هماهنگ شود.
+- **نبود کنترل مالکیت (`BOLA/IDOR`) روی `/:publicId/*`** تا زمان اتصال ماژول احراز هویت.
+- **مستندسازی تفاوت طراحی صفحه نام و نام خانوادگی (`E06`)**: طرح فعلی یک فیلد دارد و با دو فیلد `firstName` و `lastName` بک‌اند تفاوت دارد.

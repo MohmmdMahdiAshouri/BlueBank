@@ -80,7 +80,7 @@ describe('GlobalExceptionFilter', () => {
     assert.equal(reply.statusCode, HttpStatus.BAD_REQUEST);
     assert.equal(reply.body.success, false);
     assert.equal(reply.body.statusCode, HttpStatus.BAD_REQUEST);
-    assert.equal(reply.body.message, 'Validation failed');
+    assert.equal(reply.body.message, 'اطلاعات ارسالی نامعتبر است');
     assert.equal(reply.body.data, null);
     assert.equal(reply.body.error.code, 'VALIDATION_FAILED');
     assert.deepEqual(reply.body.error.details, [
@@ -186,11 +186,11 @@ describe('GlobalExceptionFilter', () => {
 
     assert.equal(malformedJsonReply?.statusCode, HttpStatus.BAD_REQUEST);
     assert.equal(malformedJsonReply?.body.error.code, 'BAD_REQUEST');
-    assert.equal(malformedJsonReply?.body.message, 'Invalid JSON request body');
+    assert.equal(malformedJsonReply?.body.message, 'ساختار JSON بدنه درخواست نامعتبر است');
 
     assert.equal(wrappedMalformedJsonReply?.statusCode, HttpStatus.BAD_REQUEST);
     assert.equal(wrappedMalformedJsonReply?.body.error.code, 'BAD_REQUEST');
-    assert.equal(wrappedMalformedJsonReply?.body.message, 'Invalid JSON request body');
+    assert.equal(wrappedMalformedJsonReply?.body.message, 'ساختار JSON بدنه درخواست نامعتبر است');
   });
 
   it('does not expose non-client HttpExceptions (5xx/unlisted) and maps them to 500 Server error occurred', (t) => {
@@ -221,7 +221,7 @@ describe('GlobalExceptionFilter', () => {
       assert.equal(reply.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
       assert.equal(reply.body.success, false);
       assert.equal(reply.body.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
-      assert.equal(reply.body.message, 'Server error occurred');
+      assert.equal(reply.body.message, 'خطای داخلی سرور رخ داده است');
       assert.equal(reply.body.data, null);
       assert.equal(reply.body.error.code, 'INTERNAL_ERROR');
       assert.equal('details' in reply.body.error, false);
@@ -232,7 +232,7 @@ describe('GlobalExceptionFilter', () => {
     assert.equal(errorLogMock.mock.callCount(), 4);
   });
 
-  it('logs plain unhandled Errors and returns generic 500 Server error occurred without leaking details', (t) => {
+  it('logs plain unhandled Errors and returns generic 500 Persian message without leaking details', (t) => {
     // Arrange
     const { filter, host, getCapturedReply } = createFilterHarness({
       url: '/api/v1/boom',
@@ -250,7 +250,7 @@ describe('GlobalExceptionFilter', () => {
     assert.equal(reply.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
     assert.equal(reply.body.success, false);
     assert.equal(reply.body.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
-    assert.equal(reply.body.message, 'Server error occurred');
+    assert.equal(reply.body.message, 'خطای داخلی سرور رخ داده است');
     assert.equal(reply.body.data, null);
     assert.equal(reply.body.error.code, 'INTERNAL_ERROR');
     assert.equal('details' in reply.body.error, false);

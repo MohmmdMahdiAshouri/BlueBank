@@ -8,10 +8,12 @@
 
 ```text
 .
-└── apps/
-    ├── client/           # فرانت‌اند کاربری - Next.js 16 (App Router) + TypeScript [Port: 3000]
-    ├── panel/            # داشبورد مدیریت و مانیتورینگ - Vite 8 + React 19 + TypeScript [Port: 3001]
-    └── core-banking/     # هسته پردازش بانکی - NestJS 12 + Fastify + TypeScript (SWC) [Port: 4000]
+├── apps/
+│   ├── client/           # فرانت‌اند کاربری - Next.js 16 (App Router) + TypeScript [Port: 3000]
+│   ├── panel/            # داشبورد مدیریت و مانیتورینگ - Vite 8 + React 19 + TypeScript [Port: 3001]
+│   └── core-banking/     # هسته پردازش بانکی - NestJS 12 + Fastify + TypeScript (SWC) [Port: 4000]
+└── packages/
+    └── contracts/        # قراردادها و تایپ‌های تولیدشده از OpenAPI بک‌اند (@repo/contracts)
 ```
 
 ---

@@ -10,11 +10,13 @@ export const ENROLLMENT_CHALLENGE_COOLDOWN_KEY_PREFIX = 'enrollments:challenge:c
 export const ENROLLMENT_CHALLENGE_HOURLY_KEY_PREFIX = 'enrollments:challenge:hourly:';
 export const ENROLLMENT_VERIFY_HOURLY_KEY_PREFIX = 'enrollments:verify:hourly:';
 export const ENROLLMENT_VERIFY_MISSING_KEY_PREFIX = 'enrollments:verify:missing:';
+export const ENROLLMENT_VERIFY_INFLIGHT_KEY_PREFIX = 'enrollments:verify:inflight:';
 const PHONE_HMAC_DOMAIN = 'enrollments:challenge:phone:';
 const COOLDOWN_HMAC_DOMAIN = 'enrollments:challenge:cooldown:phone:';
 const HOURLY_HMAC_DOMAIN = 'enrollments:challenge:hourly:phone:';
 const VERIFY_HOURLY_HMAC_DOMAIN = 'enrollments:verify:hourly:phone:';
 const VERIFY_MISSING_HMAC_DOMAIN = 'enrollments:verify:missing:phone:';
+const VERIFY_INFLIGHT_HMAC_DOMAIN = 'enrollments:verify:inflight:phone:';
 
 export function buildEnrollmentChallengeKey(phoneNumber: string, secret: string): string {
   return buildHmacRedisKey(ENROLLMENT_CHALLENGE_KEY_PREFIX, PHONE_HMAC_DOMAIN, phoneNumber, secret);
@@ -51,6 +53,15 @@ export function buildEnrollmentVerifyMissingKey(phoneNumber: string, secret: str
   return buildHmacRedisKey(
     ENROLLMENT_VERIFY_MISSING_KEY_PREFIX,
     VERIFY_MISSING_HMAC_DOMAIN,
+    phoneNumber,
+    secret,
+  );
+}
+
+export function buildEnrollmentVerifyInflightKey(phoneNumber: string, secret: string): string {
+  return buildHmacRedisKey(
+    ENROLLMENT_VERIFY_INFLIGHT_KEY_PREFIX,
+    VERIFY_INFLIGHT_HMAC_DOMAIN,
     phoneNumber,
     secret,
   );

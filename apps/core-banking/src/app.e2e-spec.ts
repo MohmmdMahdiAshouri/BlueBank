@@ -21,7 +21,6 @@ import type Redis from 'ioredis';
 import { Logger } from 'nestjs-pino';
 import { z } from 'zod';
 import { AppModule } from './app.module';
-import { Public } from './modules/auth/decorators/public.decorator';
 import { AppException } from './common/exceptions/app.exception';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe';
 import { REDIS_CLIENT } from './common/redis/redis.constants';
@@ -43,7 +42,6 @@ const probeBodySchema = z.object({
 
 type ProbeBodyDto = z.infer<typeof probeBodySchema>;
 
-@Public()
 @Controller('probe-versioned')
 class VersionedTestController {
   @Get()
@@ -52,7 +50,6 @@ class VersionedTestController {
   }
 }
 
-@Public()
 @Controller('probe-errors')
 class ErrorProbeTestController {
   @Post('validate')
@@ -366,7 +363,7 @@ describe('HTTP conventions, unified Result pattern, error format, and request ID
     assert.equal(errorBody.statusCode, 400);
     assert.equal(errorBody.data, null);
     assert.equal(errorBody.error.code, 'VALIDATION_FAILED');
-    assert.equal(errorBody.message, 'Validation failed');
+    assert.equal(errorBody.message, 'اطلاعات ارسالی نامعتبر است');
     assert.equal(errorBody.path, '/api/v1/probe-errors/validate');
     assert.ok(!Number.isNaN(Date.parse(errorBody.timestamp)));
     assert.ok(Array.isArray(errorBody.error.details));
@@ -379,7 +376,7 @@ describe('HTTP conventions, unified Result pattern, error format, and request ID
     const malformedBody = malformedRes.json<ApiErrorResponse>();
     assert.equal(malformedBody.success, false);
     assert.equal(malformedBody.error.code, 'BAD_REQUEST');
-    assert.equal(malformedBody.message, 'Invalid JSON request body');
+    assert.equal(malformedBody.message, 'ساختار JSON بدنه درخواست نامعتبر است');
   });
 
   it('unifies @ResultMessage success, AppException, client HttpException, and non-exposed server exceptions', async () => {
@@ -442,7 +439,7 @@ describe('HTTP conventions, unified Result pattern, error format, and request ID
     const internalHttpBody = internalHttpErrorRes.json<ApiErrorResponse>();
     assert.equal(internalHttpBody.success, false);
     assert.equal(internalHttpBody.error.code, 'INTERNAL_ERROR');
-    assert.equal(internalHttpBody.message, 'Server error occurred');
+    assert.equal(internalHttpBody.message, 'خطای داخلی سرور رخ داده است');
     assert.equal(internalHttpBody.data, null);
     assert.equal(internalHttpErrorRes.body.includes('sensitive-redis-credential-leak'), false);
 
@@ -451,7 +448,7 @@ describe('HTTP conventions, unified Result pattern, error format, and request ID
     assert.equal(plainBody.success, false);
     assert.equal(plainBody.statusCode, HttpStatus.INTERNAL_SERVER_ERROR);
     assert.equal(plainBody.error.code, 'INTERNAL_ERROR');
-    assert.equal(plainBody.message, 'Server error occurred');
+    assert.equal(plainBody.message, 'خطای داخلی سرور رخ داده است');
     assert.equal(plainBody.data, null);
     assert.equal('details' in plainBody.error, false);
     assert.equal(plainBody.path, '/api/v1/probe-errors/plain-error');

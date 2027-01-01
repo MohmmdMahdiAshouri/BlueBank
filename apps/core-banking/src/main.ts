@@ -1,6 +1,5 @@
 import 'reflect-metadata';
 import type { IncomingMessage } from 'node:http';
-import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import { Logger, RequestMethod, VersioningType } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -45,7 +44,6 @@ async function bootstrap() {
     bufferLogs: true,
   });
 
-  await app.register(fastifyCookie);
   await app.register(fastifyMultipart, {
     throwFileSizeLimit: true,
     limits: {
@@ -71,6 +69,7 @@ async function bootstrap() {
   app.enableCors({
     origin: config.get('CORS_ORIGINS'),
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    exposedHeaders: ['x-request-id'],
     credentials: true,
   });
 
