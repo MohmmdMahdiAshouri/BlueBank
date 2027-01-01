@@ -23,6 +23,12 @@ const REDACTED_PATHS = [
   '*.*.newPassword',
   'req.body.newPassword',
   'body.newPassword',
+  'accessToken',
+  '*.accessToken',
+  '*.*.accessToken',
+  'data.accessToken',
+  'res.body.accessToken',
+  'res.body.data.accessToken',
 ];
 
 export function createPinoHttpOptions(

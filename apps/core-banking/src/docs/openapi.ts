@@ -345,10 +345,12 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     .setDescription('Core Banking HTTP API and interactive route testing with Scalar')
     .setVersion('1.0')
     .addTag('Health', 'Service health checks')
+    .addTag('Auth', 'Authentication and current user endpoints')
     .addTag(
       'Enrollments',
       'Customer enrollment lifecycle, OTP challenge, and onboarding profile steps',
     )
+    .addBearerAuth()
     .build();
 
   const document = SwaggerModule.createDocument(app, documentConfig);

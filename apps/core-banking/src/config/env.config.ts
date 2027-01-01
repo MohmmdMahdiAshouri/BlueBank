@@ -189,6 +189,7 @@ const DEV_DEFAULT_ENROLLMENT_CHALLENGE_SECRET =
   'bluebank-dev-enrollment-challenge-secret-change-me';
 const DEV_DEFAULT_DATABASE_URL = 'postgresql://bluebank:bluebank@localhost:5432/bluebank';
 const DEV_DEFAULT_AUTH_PASSWORD_PEPPER = 'bluebank-dev-password-pepper-change-me-32!';
+const DEV_DEFAULT_JWT_SECRET = 'bluebank-dev-jwt-secret-change-me-at-least-32-bytes!';
 const DEV_DEFAULT_S3_ENDPOINT = 'http://127.0.0.1:9000';
 const DEV_DEFAULT_S3_ACCESS_KEY_ID = 'bluebank';
 const DEV_DEFAULT_S3_SECRET_ACCESS_KEY = 'bluebank-silo-dev';
@@ -309,6 +310,7 @@ export const envSchema = z
     THROTTLE_LONG_BLOCK_SECONDS: nonNegativeIntEnvSchema(3600),
     ENROLLMENT_CHALLENGE_SECRET: optionalStringEnvSchema,
     AUTH_PASSWORD_PEPPER: optionalStringEnvSchema,
+    JWT_SECRET: optionalStringEnvSchema,
     S3_ENDPOINT: s3EndpointEnvSchema,
     S3_REGION: z.string().trim().min(1).default('us-east-1'),
     S3_ACCESS_KEY_ID: optionalStringEnvSchema,
@@ -377,6 +379,22 @@ export const envSchema = z
       });
     }
 
+    if (data.JWT_SECRET !== undefined) {
+      if (Buffer.byteLength(data.JWT_SECRET, 'utf8') < 32) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['JWT_SECRET'],
+          message: 'JWT_SECRET must be at least 32 bytes long',
+        });
+      }
+    } else if (data.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['JWT_SECRET'],
+        message: 'JWT_SECRET is required in production and must be at least 32 bytes long',
+      });
+    }
+
     if (data.NODE_ENV === 'production' && data.S3_ACCESS_KEY_ID === undefined) {
       ctx.addIssue({
         code: 'custom',
@@ -409,6 +427,7 @@ export const envSchema = z
       ENROLLMENT_CHALLENGE_SECRET:
         data.ENROLLMENT_CHALLENGE_SECRET ?? DEV_DEFAULT_ENROLLMENT_CHALLENGE_SECRET,
       AUTH_PASSWORD_PEPPER: data.AUTH_PASSWORD_PEPPER ?? DEV_DEFAULT_AUTH_PASSWORD_PEPPER,
+      JWT_SECRET: data.JWT_SECRET ?? DEV_DEFAULT_JWT_SECRET,
       S3_ENDPOINT:
         data.S3_ENDPOINT ?? (data.NODE_ENV === 'development' ? DEV_DEFAULT_S3_ENDPOINT : undefined),
       S3_ACCESS_KEY_ID: data.S3_ACCESS_KEY_ID ?? DEV_DEFAULT_S3_ACCESS_KEY_ID,

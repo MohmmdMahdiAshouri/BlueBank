@@ -264,12 +264,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with username and password
+         * @description Verifies user credentials with Argon2id, updates lastLoginAt, and returns a signed HS256 JWT access token valid for 7 days (no refresh token).
+         */
+        post: operations["AuthController_login_v1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get current authenticated user
+         * @description Returns public profile fields (publicId, username, firstName, lastName, roles) for the authenticated user.
+         */
+        get: operations["AuthController_me_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ApiErrorCode: "BAD_REQUEST" | "CHALLENGE_COOLDOWN_ACTIVE" | "CHALLENGE_HOURLY_LIMIT_EXCEEDED" | "DATABASE_UNAVAILABLE" | "ENROLLMENT_ALREADY_ACTIVE" | "ENROLLMENT_CHANGED" | "ENROLLMENT_EXPIRED" | "ENROLLMENT_LOCKED" | "ENROLLMENT_NOT_FOUND" | "ENROLLMENT_STEP_NOT_ALLOWED" | "INTERNAL_ERROR" | "INVALID_OCCUPATION" | "INVALID_OR_EXPIRED_OTP" | "NATIONAL_CODE_TAKEN" | "OTP_VERIFY_ATTEMPTS_EXCEEDED" | "PAYLOAD_TOO_LARGE" | "RATE_LIMITED" | "UNSUPPORTED_MEDIA_TYPE" | "USERNAME_TAKEN" | "VALIDATION_FAILED" | "VIDEO_REQUIRED" | "VIDEO_TOO_LARGE" | "VIDEO_TYPE_NOT_ALLOWED";
+        ApiErrorCode: "AUTH_TOKEN_INVALID" | "BAD_REQUEST" | "CHALLENGE_COOLDOWN_ACTIVE" | "CHALLENGE_HOURLY_LIMIT_EXCEEDED" | "DATABASE_UNAVAILABLE" | "ENROLLMENT_ALREADY_ACTIVE" | "ENROLLMENT_CHANGED" | "ENROLLMENT_EXPIRED" | "ENROLLMENT_LOCKED" | "ENROLLMENT_NOT_FOUND" | "ENROLLMENT_STEP_NOT_ALLOWED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "INVALID_OCCUPATION" | "INVALID_OR_EXPIRED_OTP" | "NATIONAL_CODE_TAKEN" | "OTP_VERIFY_ATTEMPTS_EXCEEDED" | "PAYLOAD_TOO_LARGE" | "RATE_LIMITED" | "UNSUPPORTED_MEDIA_TYPE" | "USERNAME_TAKEN" | "USER_DISABLED" | "USER_NOT_FOUND" | "VALIDATION_FAILED" | "VIDEO_REQUIRED" | "VIDEO_TOO_LARGE" | "VIDEO_TYPE_NOT_ALLOWED";
         ApiErrorResponse: {
             /**
              * @example false
@@ -346,6 +386,48 @@ export interface components {
             /** @example مشاغل آزاد، تخصصی و فنی */
             category: string;
         }[];
+        LoginResponse: {
+            /**
+             * @description Signed HS256 JWT access token
+             * @example eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+             */
+            accessToken: string;
+            /**
+             * @description Access token lifetime in seconds (7 days)
+             * @example 604800
+             */
+            expiresIn: number;
+        };
+        AuthMeResponse: {
+            /**
+             * Format: uuid
+             * @description Public UUIDv7 identifier of the user
+             * @example 0195f1f2-1234-7abc-8def-1234567890ab
+             */
+            publicId: string;
+            /**
+             * @description Lowercase username
+             * @example ali_rezaei99
+             */
+            username: string;
+            /**
+             * @description User first name (null if unset)
+             * @example علی
+             */
+            firstName: string | null;
+            /**
+             * @description User last name (null if unset)
+             * @example رضایی
+             */
+            lastName: string | null;
+            /**
+             * @description Assigned role codes
+             * @example [
+             *       "CUSTOMER"
+             *     ]
+             */
+            roles: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -2030,6 +2112,239 @@ export interface operations {
                         error: {
                             /** @enum {string} */
                             code: "VIDEO_TYPE_NOT_ALLOWED";
+                        };
+                    };
+                };
+            };
+            /** @description Endpoint IP rate limit exceeded */
+            429: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error: {
+                            /** @enum {string} */
+                            code: "RATE_LIMITED";
+                        };
+                    };
+                };
+            };
+            /** @description Server error occurred */
+            500: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AuthController_login_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Account username (stored in lowercase, 4-30 characters)
+                     * @example ali_rezaei99
+                     */
+                    username: string;
+                    /**
+                     * @description Account password
+                     * @example BlueBank2026
+                     */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Signed in successfully */
+            200: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @example true
+                         * @enum {boolean}
+                         */
+                        success: true;
+                        /** @example 200 */
+                        statusCode: number;
+                        /** @example Signed in successfully */
+                        message: string;
+                        data: components["schemas"]["LoginResponse"];
+                        /** @example null */
+                        error: Record<string, never> | null;
+                        /** @example /api/v1/enrollments/challenge */
+                        path: string;
+                        /**
+                         * Format: date-time
+                         * @example 2026-12-01T00:00:00.000Z
+                         */
+                        timestamp: string;
+                    };
+                };
+            };
+            /** @description Request validation failed */
+            400: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidationErrorResponse"] & {
+                        error: {
+                            /** @enum {string} */
+                            code: "VALIDATION_FAILED";
+                        };
+                    };
+                };
+            };
+            /** @description Invalid username or password */
+            401: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error: {
+                            /** @enum {string} */
+                            code: "INVALID_CREDENTIALS";
+                        };
+                    };
+                };
+            };
+            /** @description Account is disabled */
+            403: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error: {
+                            /** @enum {string} */
+                            code: "USER_DISABLED";
+                        };
+                    };
+                };
+            };
+            /** @description Endpoint IP rate limit exceeded */
+            429: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error: {
+                            /** @enum {string} */
+                            code: "RATE_LIMITED";
+                        };
+                    };
+                };
+            };
+            /** @description Server error occurred */
+            500: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AuthController_me_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current user retrieved successfully */
+            200: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @example true
+                         * @enum {boolean}
+                         */
+                        success: true;
+                        /** @example 200 */
+                        statusCode: number;
+                        /** @example Current user retrieved successfully */
+                        message: string;
+                        data: components["schemas"]["AuthMeResponse"];
+                        /** @example null */
+                        error: Record<string, never> | null;
+                        /** @example /api/v1/enrollments/challenge */
+                        path: string;
+                        /**
+                         * Format: date-time
+                         * @example 2026-12-01T00:00:00.000Z
+                         */
+                        timestamp: string;
+                    };
+                };
+            };
+            /** @description Missing, malformed, expired, or invalid access token */
+            401: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error: {
+                            /** @enum {string} */
+                            code: "AUTH_TOKEN_INVALID";
+                        };
+                    };
+                };
+            };
+            /** @description User account not found */
+            404: {
+                headers: {
+                    /** @description Request correlation ID */
+                    "x-request-id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error: {
+                            /** @enum {string} */
+                            code: "USER_NOT_FOUND";
                         };
                     };
                 };

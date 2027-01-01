@@ -151,6 +151,12 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.ok(spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.VALIDATION_ERROR_RESPONSE]);
     assert.ok(spec.components?.schemas?.EnrollmentState);
     assert.ok(spec.components?.schemas?.EnrollmentOccupationList);
+    assert.ok(spec.components?.schemas?.LoginResponse);
+    assert.ok(spec.components?.schemas?.AuthMeResponse);
+    assert.ok(spec.components?.securitySchemes?.bearer);
+    assert.ok(spec.paths['/api/v1/auth/login']?.post);
+    assert.ok(spec.paths['/api/v1/auth/me']?.get);
+    assert.deepEqual(spec.paths['/api/v1/auth/me']?.get?.security, [{ bearer: [] }]);
     assert.deepEqual(
       (verify200?.content?.['application/json']?.schema as SchemaObject | undefined)?.properties
         ?.data,
@@ -159,6 +165,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
     assert.deepEqual(
       (spec.components?.schemas?.[OPENAPI_COMPONENT_SCHEMAS.API_ERROR_CODE] as SchemaObject)?.enum,
       [
+        'AUTH_TOKEN_INVALID',
         'BAD_REQUEST',
         'CHALLENGE_COOLDOWN_ACTIVE',
         'CHALLENGE_HOURLY_LIMIT_EXCEEDED',
@@ -170,6 +177,7 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
         'ENROLLMENT_NOT_FOUND',
         'ENROLLMENT_STEP_NOT_ALLOWED',
         'INTERNAL_ERROR',
+        'INVALID_CREDENTIALS',
         'INVALID_OCCUPATION',
         'INVALID_OR_EXPIRED_OTP',
         'NATIONAL_CODE_TAKEN',
@@ -178,6 +186,8 @@ describe('OpenAPI & Scalar API Reference (e2e)', () => {
         'RATE_LIMITED',
         'UNSUPPORTED_MEDIA_TYPE',
         'USERNAME_TAKEN',
+        'USER_DISABLED',
+        'USER_NOT_FOUND',
         'VALIDATION_FAILED',
         'VIDEO_REQUIRED',
         'VIDEO_TOO_LARGE',

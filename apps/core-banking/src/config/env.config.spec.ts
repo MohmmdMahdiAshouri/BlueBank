@@ -66,6 +66,7 @@ describe('env configuration', () => {
       THROTTLE_LONG_BLOCK_SECONDS: 3600,
       ENROLLMENT_CHALLENGE_SECRET: 'bluebank-dev-enrollment-challenge-secret-change-me',
       AUTH_PASSWORD_PEPPER: 'bluebank-dev-password-pepper-change-me-32!',
+      JWT_SECRET: 'bluebank-dev-jwt-secret-change-me-at-least-32-bytes!',
       S3_ENDPOINT: 'http://127.0.0.1:9000',
       S3_REGION: 'us-east-1',
       S3_ACCESS_KEY_ID: 'bluebank',
@@ -104,6 +105,7 @@ describe('env configuration', () => {
       THROTTLE_LONG_BLOCK_SECONDS: '7200',
       ENROLLMENT_CHALLENGE_SECRET: '  prod-enrollment-secret-key-with-32-plus-chars  ',
       AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
+      JWT_SECRET: 'prod-jwt-secret-key-with-at-least-32-bytes!',
       S3_REGION: 'eu-central-1',
       S3_ACCESS_KEY_ID: 'prod-s3-access-key',
       S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
@@ -139,6 +141,7 @@ describe('env configuration', () => {
       THROTTLE_LONG_BLOCK_SECONDS: 7200,
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
       AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
+      JWT_SECRET: 'prod-jwt-secret-key-with-at-least-32-bytes!',
       S3_ENDPOINT: undefined,
       S3_REGION: 'eu-central-1',
       S3_ACCESS_KEY_ID: 'prod-s3-access-key',
@@ -158,6 +161,7 @@ describe('env configuration', () => {
       DATABASE_URL: 'postgresql://prod_user:secret@db.bluebank.internal:5432/core_banking',
       ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
       AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
+      JWT_SECRET: 'prod-jwt-secret-key-with-at-least-32-bytes!',
       S3_ACCESS_KEY_ID: 'prod-s3-access-key',
       S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
       S3_BUCKET: 'bluebank-prod-enrollments',
@@ -682,6 +686,44 @@ describe('env configuration', () => {
     assert.match(missingError.message, /- AUTH_PASSWORD_PEPPER:/);
     assert.ok(shortError instanceof Error);
     assert.match(shortError.message, /- AUTH_PASSWORD_PEPPER:/);
+  });
+
+  it('requires JWT_SECRET in production and rejects secrets shorter than 32 bytes', () => {
+    // Arrange
+    const missingProdEnv = {
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://app.bluebank.local',
+      DATABASE_URL: 'postgresql://prod:secret@db.internal:5432/bluebank',
+      ENROLLMENT_CHALLENGE_SECRET: 'prod-enrollment-secret-key-with-32-plus-chars',
+      AUTH_PASSWORD_PEPPER: 'prod-auth-password-pepper-32-plus-chars!',
+      S3_ACCESS_KEY_ID: 'prod-s3-access-key',
+      S3_SECRET_ACCESS_KEY: 'prod-s3-secret-key',
+      S3_BUCKET: 'bluebank-prod-enrollments',
+    };
+    const shortSecretEnv = {
+      JWT_SECRET: 'too-short',
+    };
+    let missingError: unknown;
+    let shortError: unknown;
+
+    // Act
+    try {
+      validateEnv(missingProdEnv);
+    } catch (error) {
+      missingError = error;
+    }
+
+    try {
+      validateEnv(shortSecretEnv);
+    } catch (error) {
+      shortError = error;
+    }
+
+    // Assert
+    assert.ok(missingError instanceof Error);
+    assert.match(missingError.message, /- JWT_SECRET:/);
+    assert.ok(shortError instanceof Error);
+    assert.match(shortError.message, /- JWT_SECRET:/);
   });
 
   it('requires S3 credentials and bucket in production and rejects invalid S3_ENDPOINT or S3_FORCE_PATH_STYLE', () => {
