@@ -12,6 +12,7 @@ import { AppThrottlerGuard } from './common/throttler/app-throttler.guard';
 import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage';
 import { AppConfigModule } from './config/app-config.module';
 import { AppConfigService } from './config/app-config.service';
+import { AuthModule } from './modules/auth/auth.module';
 import { EnrollmentsModule } from './modules/enrollments/enrollments.module';
 import { HealthController } from './health.controller';
 import { createPinoHttpOptions } from './common/logging/pino.config';
@@ -51,6 +52,7 @@ import { createPinoHttpOptions } from './common/logging/pino.config';
       }),
     }),
     EnrollmentsModule,
+    AuthModule,
   ],
   controllers: [HealthController],
   providers: [
